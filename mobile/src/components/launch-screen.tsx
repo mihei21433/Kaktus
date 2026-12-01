@@ -71,7 +71,7 @@ const TEXT: Record<Phase, string> = {
 export function LaunchScreen({ phase }: { phase: Phase }) {
   return (
     <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', padding: 32 }}>
-      <Image source={LOGO} resizeMode="contain" style={{ width: '72%', maxWidth: 360, aspectRatio: 1200 / 256 }} accessibilityLabel="Vector" />
+      <Image source={LOGO} resizeMode="contain" style={{ width: 144, aspectRatio: 1200 / 256 }} accessibilityLabel="Vector" />
       <View style={{ position: 'absolute', bottom: 64, alignItems: 'center', gap: 10, height: 50 }}>
         {phase !== 'done' ? (
           <>
