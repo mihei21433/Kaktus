@@ -4,10 +4,9 @@
  */
 import ExcelJS from 'exceljs';
 
-import { buildAnalyses } from './analyses/service.js';
+import { buildAnalyses, preloadAnalyses } from './analyses/service.js';
 import type { Sex } from './analyses/catalog.js';
 import type { Queryable } from './db/index.js';
-import { memberStats } from './stats.js';
 import { STREAM_SELECT, type StreamRow } from './streams.js';
 
 const HEADER_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F5EC' } };
@@ -35,7 +34,9 @@ export async function buildStreamWorkbook(q: Queryable, streamId: string): Promi
   );
   const ids = members.map((m) => m.id);
   const nameOf = new Map(members.map((m) => [m.id, m.name || 'Участник']));
-  const stats = await memberStats(q, members, s);
+  // Анализы и статистика — одним набором запросов на весь поток
+  const batch = await preloadAnalyses(q, members, s);
+  const stats = batch.stats;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Кактус';
@@ -43,7 +44,7 @@ export async function buildStreamWorkbook(q: Queryable, streamId: string): Promi
 
   // Индекс и анализы считаем один раз на участника
   const analyses = new Map<string, Awaited<ReturnType<typeof buildAnalyses>>>();
-  for (const m of members) analyses.set(m.id, await buildAnalyses(q, m, s, m.sex));
+  for (const m of members) analyses.set(m.id, await buildAnalyses(q, m, s, m.sex, batch));
   const lastIndex = (id: string) => [...(analyses.get(id)?.measurements ?? [])].reverse().find((x) => x.index)?.index?.total ?? null;
 
   /* Участники */

@@ -224,7 +224,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       const stats = await memberStats(db, members, s);
       const rates = [...stats.values()].map((x) => x.taskRate).filter((x): x is number => x !== null);
       const statements = [...stats.values()].filter((x) => x.today.statement).length;
-      const items = (await attentionForStream(db, s)).filter((i) => !i.contactedAt);
+      const items = (await attentionForStream(db, s, stats)).filter((i) => !i.contactedAt);
       const [pending] = await db.query<{ n: number }>(`select count(*)::int as n from memberships where stream_id = $1 and status = 'pending'`, [s.id]);
       const [meas] = await db.query<{ id: string; name: string; deadline: string }>(
         `select id, name, deadline::text as deadline from measurements

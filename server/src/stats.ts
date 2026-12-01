@@ -71,13 +71,23 @@ export async function memberStats(
   );
 
   const done = new Map<string, Date>(comps.map((c) => [`${c.task_id}|${c.date}`, c.updated_at]));
+  // Раскладываем по участникам один раз: иначе на каждого участника перебиралась бы вся история потока
+  const group = <T extends { membership_id: string }>(rows: T[]) => {
+    const g = new Map<string, T[]>();
+    for (const r of rows) (g.get(r.membership_id) ?? g.set(r.membership_id, []).get(r.membership_id)!).push(r);
+    return g;
+  };
+  const tasksBy = group(tasks);
+  const statementsBy = group(statements);
+  const stepsBy = group(steps);
 
   for (const m of members) {
     const joined = todayIn(stream.timezone, m.decided_at ?? m.requested_at);
     const dayInStream = Math.max(1, diff(today, joined) + 1);
-    const myTasks = tasks.filter((t) => t.membership_id === m.id);
-    const myStatements = new Map(statements.filter((s) => s.membership_id === m.id).map((s) => [s.date, s]));
-    const mySteps = new Map(steps.filter((s) => s.membership_id === m.id).map((s) => [s.date, s.count]));
+    const myTasks = tasksBy.get(m.id) ?? [];
+    const repeatDaily = new Set(myTasks.filter((t) => t.repeat_daily).map((t) => t.id));
+    const myStatements = new Map((statementsBy.get(m.id) ?? []).map((s) => [s.date, s]));
+    const mySteps = new Map((stepsBy.get(m.id) ?? []).map((s) => [s.date, s.count]));
 
     const days: DayView[] = [];
     for (let i = 0; i < HISTORY_DAYS; i++) {
@@ -138,7 +148,7 @@ export async function memberStats(
       stepsBelow: stepVals.filter((v) => v < stream.steps_threshold).length,
       statementsSent: days.filter((d) => d.statement).length,
       statementDays: days.length,
-      overdue: days.filter((d) => d.date < today).reduce((n, d) => n + d.tasks.filter((t) => !t.done && !myTasks.find((x) => x.id === t.id)?.repeat_daily).length, 0),
+      overdue: days.filter((d) => d.date < today).reduce((n, d) => n + d.tasks.filter((t) => !t.done && !repeatDaily.has(t.id)).length, 0),
       streak,
       lastActivity: lastActive,
       days,
