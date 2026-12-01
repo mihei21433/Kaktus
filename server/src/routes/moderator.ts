@@ -9,7 +9,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId, zText } from '../lib/validate.js';
 import { streamCode as newStreamCode } from '../lib/crypto.js';
-import { attentionList } from '../attention.js';
+import { attentionForStream, attentionList } from '../attention.js';
 import { memberStats, MemberLabel } from '../stats.js';
 import { logAccess } from './analyses.js';
 import { createStream, seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
@@ -197,6 +197,76 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       [req.userId, streamId ?? null],
     );
     return attentionList(db, streams);
+  });
+
+  /** Утренняя сводка: включить/выключить и время (по Казахстану). */
+  app.patch('/mod/digest', async (req) => {
+    await requireModerator(db, req.userId);
+    const b = parse(z.object({ enabled: z.boolean().optional(), time: z.string().regex(HHMM, 'время ЧЧ:ММ').optional() }), req.body);
+    const [r] = await db.query<{ digest_enabled: boolean; digest_time: string }>(
+      'update users set digest_enabled = coalesce($2, digest_enabled), digest_time = coalesce($3, digest_time) where id = $1 returning digest_enabled, digest_time',
+      [req.userId, b.enabled ?? null, b.time ?? null],
+    );
+    return { enabled: r.digest_enabled, time: r.digest_time };
+  });
+
+  /** Сводка по всем видимым потокам: участники, заявки, кому написать, выполнение, анализы, команда. */
+  app.get('/mod/summary', async (req) => {
+    await requireModerator(db, req.userId);
+    const streams = await db.query<StreamRow & { my_role: string }>(
+      `${STREAM_SELECT.replace('from streams s', `, ${myRoleSql('$1')} as my_role from streams s`)} where ${visibleStream('$1')} order by s.created_at desc`,
+      [req.userId],
+    );
+    const out = [];
+    for (const s of streams) {
+      const today = todayIn(s.timezone);
+      const members = (await streamMembers(s.id)).filter((m) => m.status === 'approved');
+      const stats = await memberStats(db, members, s);
+      const rates = [...stats.values()].map((x) => x.taskRate).filter((x): x is number => x !== null);
+      const statements = [...stats.values()].filter((x) => x.today.statement).length;
+      const items = (await attentionForStream(db, s)).filter((i) => !i.contactedAt);
+      const [pending] = await db.query<{ n: number }>(`select count(*)::int as n from memberships where stream_id = $1 and status = 'pending'`, [s.id]);
+      const [meas] = await db.query<{ id: string; name: string; deadline: string }>(
+        `select id, name, deadline::text as deadline from measurements
+         where stream_id = $1 and closed_at is null and opens_on <= $2 order by deadline desc limit 1`,
+        [s.id, today],
+      );
+      const [submitted] = meas
+        ? await db.query<{ n: number }>(
+            `select count(*)::int as n from measurement_results r join memberships m on m.id = r.membership_id
+             where r.measurement_id = $1 and m.status = 'approved'`,
+            [meas.id],
+          )
+        : [{ n: 0 }];
+      const [team] = await db.query<{ n: number; last: Date | null }>(
+        `select (select count(*)::int from stream_moderators where stream_id = $1) as n,
+                greatest(
+                  (select max(created_at) from broadcasts where stream_id = $1),
+                  (select max(t.created_at) from tasks t join memberships m on m.id = t.membership_id where m.stream_id = $1 and t.from_moderator),
+                  (select max(m.decided_at) from memberships m where m.stream_id = $1),
+                  (select max(c.contacted_at) from attention_contacts c join memberships m on m.id = c.membership_id where m.stream_id = $1),
+                  (select max(a.created_at) from access_log a join memberships m on m.id = a.membership_id where m.stream_id = $1)
+                ) as last`,
+        [s.id],
+      );
+      out.push({
+        id: s.id,
+        name: s.name,
+        myRole: s.my_role,
+        day: Math.max(0, Math.round((Date.parse(today) - Date.parse(s.start_date)) / 86400000) + 1),
+        durationDays: s.duration_days,
+        members: members.length,
+        pending: pending.n,
+        write: items.filter((i) => i.reasons[0].level !== 'praise').length,
+        praise: items.filter((i) => i.reasons[0].level === 'praise').length,
+        taskRate: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null,
+        statementsToday: statements,
+        measurement: meas ? { name: meas.name, deadline: meas.deadline, submitted: submitted.n } : null,
+        team: team.n,
+        lastTeamActivity: team.last,
+      });
+    }
+    return out;
   });
 
   /** Отметка «связались»: участник уходит из списка на два дня, команда видит, кто написал. */

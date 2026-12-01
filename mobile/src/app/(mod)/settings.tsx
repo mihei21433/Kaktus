@@ -6,6 +6,7 @@ import { Avatar, LoadState } from '@/components/mod-ui';
 import { Overview, ROLE_LABEL, useQuery } from '@/data/mod';
 import { AppVersionRow } from '@/components/app-updates';
 import { useApp } from '@/data/store';
+import { DigestCard } from '@/components/digest-card';
 import { Caption, Card, ConfirmDialog, Header, RowLink, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -37,6 +38,8 @@ export default function ModSettingsScreen() {
           />
         </Card>
       ))}
+      <Caption>Утренняя сводка</Caption>
+      <DigestCard />
       {account?.platformRole === 'owner' ? (
         <>
           <Caption>Платформа</Caption>

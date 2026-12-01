@@ -185,3 +185,22 @@ export type AttentionItem = {
   contactedBy: string | null;
 };
 export type Attention = { items: AttentionItem[]; praise: AttentionItem[]; contacted: AttentionItem[] };
+
+/* ---------- Сводка по потокам (тренер, владелец, команда нескольких потоков) ---------- */
+
+export type StreamSummaryRow = {
+  id: string;
+  name: string;
+  myRole: StreamRole;
+  day: number;
+  durationDays: number;
+  members: number;
+  pending: number;
+  write: number;
+  praise: number;
+  taskRate: number | null;
+  statementsToday: number;
+  measurement: { name: string; deadline: string; submitted: number } | null;
+  team: number;
+  lastTeamActivity: string | null;
+};

@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { migrate, openDb } from './db/index.js';
 import { assertNotLocked, holdLock } from './db/lock.js';
 import { createPush } from './push.js';
+import { runDigest } from './digest.js';
 import { runReminders } from './reminders.js';
 import { ocrAvailable } from './recognition/ocr.js';
 
@@ -39,6 +40,9 @@ const push = createPush(db, cfg, app.log);
 const tick = () =>
   runReminders(db, push)
     .then((n) => n && app.log.info(`напоминаний отправлено: ${n}`))
-    .catch((e) => app.log.error(e, 'ошибка напоминаний'));
+    .catch((e) => app.log.error(e, 'ошибка напоминаний'))
+    .then(() => runDigest(db, push))
+    .then((n) => n && app.log.info(`утренних сводок отправлено: ${n}`))
+    .catch((e) => app.log.error(e, 'ошибка утренней сводки'));
 setInterval(tick, 60_000);
 void tick();

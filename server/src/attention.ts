@@ -82,14 +82,21 @@ export type AttentionItem = {
 /** Список по потокам, которые видит модератор. Отмеченные «связались» за последние 2 дня — отдельно. */
 export async function attentionList(q: Queryable, streams: StreamRow[]) {
   const items: AttentionItem[] = [];
-  for (const s of streams) {
+  for (const s of streams) items.push(...(await attentionForStream(q, s)));
+  return splitAttention(items);
+}
+
+/** Все участники потока, которым нужно внимание (и кого похвалить), с отметками «связались». */
+export async function attentionForStream(q: Queryable, s: StreamRow): Promise<AttentionItem[]> {
+  const items: AttentionItem[] = [];
+  {
     const today = todayIn(s.timezone);
     const members = await q.query<{ id: string; decided_at: Date | null; requested_at: Date; name: string; phone: string | null; email: string | null; avatar_path: string | null }>(
       `select m.id, m.decided_at, m.requested_at, u.name, coalesce(u.contact_phone, u.phone) as phone, u.email, u.avatar_path
        from memberships m join users u on u.id = m.user_id where m.stream_id = $1 and m.status = 'approved'`,
       [s.id],
     );
-    if (!members.length) continue;
+    if (!members.length) return items;
     const stats = await memberStats(q, members, s);
     const [meas] = await q.query<{ id: string; name: string; deadline: string }>(
       `select id, name, deadline::text as deadline from measurements
@@ -134,6 +141,10 @@ export async function attentionList(q: Queryable, streams: StreamRow[]) {
       });
     }
   }
+  return items;
+}
+
+export function splitAttention(items: AttentionItem[]) {
   const score = (i: AttentionItem) => i.reasons.reduce((n, r) => n + (r.level === 'high' ? 10 : r.level === 'normal' ? 3 : 0), 0);
   items.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, 'ru'));
   return {

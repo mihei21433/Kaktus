@@ -122,7 +122,7 @@ export type Statement = {
   localUri?: string;
 };
 
-export type Account = { phone: string | null; email: string | null; isModerator: boolean; loginCodeSetAt?: string | null; modTermsVersion?: string | null; platformRole?: 'owner' | 'trainer' | null };
+export type Account = { phone: string | null; email: string | null; isModerator: boolean; loginCodeSetAt?: string | null; modTermsVersion?: string | null; platformRole?: 'owner' | 'trainer' | null; digest?: { enabled: boolean; time: string } };
 
 export type AppState = {
   /** Демо-режим: всё хранится только на телефоне, сервер не используется. */

@@ -39,6 +39,11 @@ export default function StreamsScreen() {
       ) : null}
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
       {data && !search.trim() ? <AttentionSummary data={attention.data} /> : null}
+      {data && !search.trim() && (staff || data.streams.length > 1) ? (
+        <Card style={{ paddingVertical: 0 }}>
+          <RowLink title="Сводка по потокам" subtitle="заявки, кому написать, задачи, анализы, работа команды" onPress={() => router.push('/mod/summary')} />
+        </Card>
+      ) : null}
       {data && search.trim() ? <SearchResults overview={data} query={search.trim().toLowerCase()} /> : null}
       {data && !search.trim() ? (
         <>
