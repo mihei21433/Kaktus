@@ -22,7 +22,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.kaktus.mobile"
+      "package": "app.kaktus.mobile",
+      "runtimeVersion": "03cacccf11501cdd47ab2552a8b19b1d106883b2"
     },
     "web": {
       "output": "single",
@@ -33,9 +34,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B0F14",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#000000",
+          "image": "./assets/images/splash-vector.png",
+          "imageWidth": 240
         }
       ],
       "expo-secure-store",
