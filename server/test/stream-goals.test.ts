@@ -128,3 +128,45 @@ describe('Глобальные цели потока', () => {
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, owner.accessToken, { title: 'X', color: 'red' })).status, 400);
   });
 });
+
+describe('Сводная таблица индекса здоровья', () => {
+  it('индекс по замерам, средний, не сдали, частые отклонения, напоминание', async () => {
+    const owner = await login('+77096000000');
+    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Индекс', requireApproval: false });
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date());
+    const deadline = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date(Date.now() + 7 * 864e5));
+    const mid = (await call('POST', `/v1/mod/streams/${s.body.id}/measurements`, owner.accessToken, { name: 'Осенний замер', deadline })).body.id;
+    const people = [];
+    for (const [phone, glucose] of [['+77096000001', 7.5], ['+77096000002', 5.2], ['+77096000003', null]] as const) {
+      const u = await login(phone);
+      await call('POST', '/v1/me/consent', u.accessToken, { version: 'v1' });
+      await call('POST', '/v1/me/join', u.accessToken, { code: s.body.code });
+      if (glucose !== null) {
+        await call('PUT', `/v1/me/measurements/${mid}/values/glucose`, u.accessToken, { value: glucose });
+        await call('POST', `/v1/me/measurements/${mid}/submit`, u.accessToken);
+      }
+      people.push(u);
+    }
+    const h = await call('GET', `/v1/mod/streams/${s.body.id}/health`, owner.accessToken);
+    assert.equal(h.status, 200, JSON.stringify(h.body));
+    assert.equal(h.body.rows.length, 3);
+    assert.equal(h.body.currentId, mid);
+    assert.equal(h.body.summary.total, 3);
+    assert.equal(h.body.summary.notSubmitted, 1);
+    const filled = h.body.rows.filter((r: J) => r.last !== null);
+    assert.equal(filled.length, 2);
+    assert.ok(filled.every((r: J) => typeof r.cells[mid] === 'number'));
+    assert.equal(h.body.summary.avg, Math.round((filled[0].last + filled[1].last) / 2));
+    assert.deepEqual(h.body.deviations.map((d: J) => [d.indicatorId, d.count, d.of]), [['glucose', 1, 2]]);
+    // просмотр записан в журнал участника
+    const log = await call('GET', '/v1/me/access-log', people[0].accessToken);
+    assert.equal(log.body[0].kind, 'index');
+
+    const r = await call('POST', `/v1/mod/streams/${s.body.id}/remind-measurement`, owner.accessToken);
+    assert.equal(r.body.sent, 1);
+    const stranger = await login('+77096000009');
+    await db.query('update users set is_moderator = true where id = $1', [stranger.userId]);
+    assert.equal((await call('GET', `/v1/mod/streams/${s.body.id}/health`, stranger.accessToken)).status, 404);
+  });
+});

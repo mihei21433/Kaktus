@@ -6,7 +6,7 @@ import { Avatar, LoadState } from '@/components/mod-ui';
 import { api } from '@/data/api';
 import { MemberRow, Overview, useQuery } from '@/data/mod';
 import { plural } from '@/lib/date';
-import { Caption, Card, Field, Header, Ionicons, RowLink, Screen, Small, Stat, Tag } from '@/ui';
+import { Button, Caption, Card, Field, Header, Ionicons, RowLink, Screen, Small, Stat, Tag } from '@/ui';
 import { colors, font } from '@/theme';
 
 export default function StreamsScreen() {
@@ -16,6 +16,21 @@ export default function StreamsScreen() {
   return (
     <Screen inTabs header={<Header title="Потоки" rightIcon="add" rightColor={colors.blue} onRight={() => router.push('/mod/stream-new')} />}>
       <Field value={search} onChangeText={setSearch} placeholder="Поиск по потокам и участникам" focusColor={colors.blue} />
+      {data?.streams.length ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button
+            title="Индекс здоровья"
+            variant="secondary"
+            small
+            style={{ flex: 1 }}
+            onPress={() =>
+              data.streams.length === 1
+                ? router.push({ pathname: '/mod/health/[id]', params: { id: data.streams[0].id } })
+                : router.push('/mod/health')
+            }
+          />
+        </View>
+      ) : null}
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
       {data && search.trim() ? <SearchResults overview={data} query={search.trim().toLowerCase()} /> : null}
       {data && !search.trim() ? (

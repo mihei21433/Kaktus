@@ -14,6 +14,7 @@ import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/erro
 import { addDays, todayIn } from '../lib/time.js';
 import { parse, zDate, zId, zText } from '../lib/validate.js';
 import { requireMember } from '../membership.js';
+import { avatarUrl } from '../people.js';
 import { STREAM_SELECT, type StreamRow } from '../streams.js';
 
 async function userSex(q: Queryable, userId: string): Promise<Sex | null> {
@@ -22,7 +23,7 @@ async function userSex(q: Queryable, userId: string): Promise<Sex | null> {
 }
 
 /** Модератор открыл данные о здоровье участника — запись в журнал (обещано в согласии). */
-export async function logAccess(q: Queryable, moderatorId: string, membershipId: string, kind: 'dossier' | 'analyses' | 'blank' | 'audio') {
+export async function logAccess(q: Queryable, moderatorId: string, membershipId: string, kind: 'dossier' | 'analyses' | 'blank' | 'audio' | 'index' | 'export') {
   await q.query('insert into access_log (moderator_id, membership_id, kind) values ($1, $2, $3)', [moderatorId, membershipId, kind]);
 }
 
@@ -30,7 +31,7 @@ function analysesOn(stream: StreamRow) {
   if ((stream.modules as { analyses?: boolean })?.analyses === false) throw forbidden('Раздел выключен модератором');
 }
 
-export async function analysesRoutes(app: FastifyInstance, { db, files, auth }: Deps) {
+export async function analysesRoutes(app: FastifyInstance, { db, files, auth, push }: Deps) {
   /* ---------- Участник ---------- */
 
   async function myMeasurement(userId: string, measurementId: string, forWrite: boolean) {
@@ -336,5 +337,98 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth }: 
     await requireOwnerOf(req.userId, p.id);
     await db.query('update streams set indicator_norms = indicator_norms - $2 where id = $1', [p.id, p.ind]);
     return { ok: true };
+  });
+
+  /* ---------- Сводная таблица индекса здоровья по потоку ---------- */
+
+  async function streamHealth(streamId: string, moderatorId: string, log: boolean) {
+    const [s] = await db.query<StreamRow>(`${STREAM_SELECT} where s.id = $1`, [streamId]);
+    const members = await db.query<{ id: string; user_id: string; decided_at: Date | null; requested_at: Date; name: string; avatar_path: string | null; sex: Sex | null }>(
+      `select m.id, m.user_id, m.decided_at, m.requested_at, u.name, u.avatar_path, u.sex
+       from memberships m join users u on u.id = m.user_id
+       where m.stream_id = $1 and m.status = 'approved' order by u.name`,
+      [streamId],
+    );
+    const today = todayIn(s.timezone);
+    const ms = await db.query<{ id: string; name: string; opens_on: string; deadline: string; closed_at: Date | null }>(
+      'select id, name, opens_on::text as opens_on, deadline::text as deadline, closed_at from measurements where stream_id = $1 order by opens_on, created_at',
+      [streamId],
+    );
+    const current = [...ms].reverse().find((m) => !m.closed_at && m.opens_on <= today) ?? null;
+    const devCount = new Map<string, { name: string; count: number }>();
+    let devOf = 0;
+    const rows = [];
+    for (const m of members) {
+      const a = await buildAnalyses(db, m, s, m.sex);
+      if (log) await logAccess(db, moderatorId, m.id, 'index');
+      const cells: Record<string, number | null> = {};
+      for (const x of a.measurements) cells[x.id] = x.index?.total ?? null;
+      const withIndex = a.measurements.filter((x) => x.index);
+      const last = withIndex.at(-1)?.index?.total ?? null;
+      const prev = withIndex.at(-2)?.index?.total ?? null;
+      const submittedCurrent = current ? !!a.measurements.find((x) => x.id === current.id)?.submittedAt : null;
+      // частые отклонения — по последнему сданному замеру участника
+      const lastWithValues = [...a.measurements].reverse().find((x) => x.submittedAt);
+      if (lastWithValues) {
+        devOf++;
+        for (const c of a.catalog) {
+          const v = lastWithValues.values[c.id];
+          if (v && (v.status === 'low' || v.status === 'high')) {
+            const d = devCount.get(c.id) ?? { name: c.name, count: 0 };
+            d.count++;
+            devCount.set(c.id, d);
+          }
+        }
+      }
+      rows.push({ membershipId: m.id, name: m.name || 'Участник', avatarUrl: avatarUrl(m.avatar_path), cells, last, prev, submittedCurrent });
+    }
+    const lasts = rows.map((r) => r.last).filter((x): x is number => x !== null);
+    const pairs = rows.filter((r) => r.last !== null && r.prev !== null);
+    return {
+      stream: { id: s.id, name: s.name },
+      targetIndex: s.target_index ?? 75,
+      measurements: ms.map((m) => ({ id: m.id, name: m.name, deadline: m.deadline, open: !m.closed_at && m.opens_on <= today })),
+      currentId: current?.id ?? null,
+      rows: rows.map(({ prev: _prev, ...r }) => r),
+      summary: {
+        total: rows.length,
+        avg: lasts.length ? Math.round(lasts.reduce((x, y) => x + y, 0) / lasts.length) : null,
+        dynamics: pairs.length ? Math.round(pairs.reduce((x, r) => x + (r.last! - r.prev!), 0) / pairs.length) : null,
+        notSubmitted: current ? rows.filter((r) => !r.submittedCurrent).length : null,
+        reached: lasts.filter((x) => x >= (s.target_index ?? 75)).length,
+      },
+      deviations: [...devCount.entries()]
+        .map(([id, d]) => ({ indicatorId: id, name: d.name, count: d.count, of: devOf }))
+        .sort((x, y) => y.count - x.count || x.name.localeCompare(y.name))
+        .slice(0, 8),
+    };
+  }
+
+  /** Таблица индекса здоровья по всем участникам потока. Каждый просмотр записывается в журналы участников. */
+  app.get('/mod/streams/:id/health', async (req) => {
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireModeratorOf(req.userId, id);
+    return streamHealth(id, req.userId, true);
+  });
+
+  /** «Напомнить N»: пуш тем, кто не сдал текущий открытый замер. Текст без сведений о здоровье. */
+  app.post('/mod/streams/:id/remind-measurement', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (req) => {
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireModeratorOf(req.userId, id);
+    const [s] = await db.query<{ timezone: string; name: string }>('select timezone, name from streams where id = $1', [id]);
+    const today = todayIn(s.timezone);
+    const [cur] = await db.query<{ id: string; name: string; deadline: string }>(
+      `select id, name, deadline::text as deadline from measurements where stream_id = $1 and closed_at is null and opens_on <= $2 order by opens_on desc, created_at desc limit 1`,
+      [id, today],
+    );
+    if (!cur) throw conflict('no_measurement', 'Сейчас нет открытого замера — напоминать не о чем');
+    const users = await db.query<{ user_id: string }>(
+      `select m.user_id from memberships m where m.stream_id = $1 and m.status = 'approved'
+         and not exists (select 1 from measurement_results r where r.membership_id = m.id and r.measurement_id = $2)`,
+      [id, cur.id],
+    );
+    const [, mm, dd] = cur.deadline.split('-');
+    for (const u of users) await push.notifyUser(u.user_id, 'Пора сдать анализы', `Открыт замер «${cur.name}» — внесите результаты до ${dd}.${mm}`, { type: 'analyses' });
+    return { sent: users.length };
   });
 }
