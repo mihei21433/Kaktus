@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
+import { HintCards } from '@/components/hints';
 import { TaskRow } from '@/components/task-row';
 import { goalProgress, tasksForDate, useApp } from '@/data/store';
 import { streamHorizons, visibleGoals } from '@/data/types';
@@ -41,6 +42,8 @@ export default function TodayScreen() {
           <Text style={{ color: colors.blue, fontWeight: '600' }}>Загрузить ›</Text>
         </Card>
       ) : null}
+
+      <HintCards today={today} />
 
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
         <View>

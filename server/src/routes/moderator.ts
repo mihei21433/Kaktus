@@ -9,6 +9,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId, zText } from '../lib/validate.js';
 import { streamCode as newStreamCode } from '../lib/crypto.js';
+import { attentionList } from '../attention.js';
 import { memberStats, MemberLabel } from '../stats.js';
 import { logAccess } from './analyses.js';
 import { createStream, seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
@@ -184,6 +185,27 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     const myRole = await streamRole(db, req.userId, id);
     const [s] = await db.query<StreamRow & { require_approval: boolean }>(`${STREAM_SELECT} where s.id = $1`, [id]);
     return { ...streamView(s), requireApproval: s.require_approval, myRole };
+  });
+
+  /** Помощник: кому написать сегодня — по всем видимым потокам или по одному. */
+  app.get('/mod/attention', async (req) => {
+    await requireModerator(db, req.userId);
+    const { streamId } = parse(z.object({ streamId: zId.optional() }), req.query);
+    if (streamId) await requireStreamAccess(db, req.userId, streamId);
+    const streams = await db.query<StreamRow>(
+      `${STREAM_SELECT} where ${visibleStream('$1')} and ($2::uuid is null or s.id = $2) order by s.created_at desc`,
+      [req.userId, streamId ?? null],
+    );
+    return attentionList(db, streams);
+  });
+
+  /** Отметка «связались»: участник уходит из списка на два дня, команда видит, кто написал. */
+  app.post('/mod/members/:id/contacted', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await memberAccess(req.userId, id);
+    await db.query('insert into attention_contacts (membership_id, moderator_id) values ($1, $2)', [id, req.userId]);
+    return { ok: true };
   });
 
   app.get('/mod/streams/:id/members', async (req) => {

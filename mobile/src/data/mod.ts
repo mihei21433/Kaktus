@@ -169,3 +169,19 @@ export function timeAgo(iso: string): string {
   if (s < 86400) return `${Math.floor(s / 3600)} ч назад`;
   return `${Math.floor(s / 86400)} дн. назад`;
 }
+
+/* ---------- Помощник: кому написать сегодня ---------- */
+
+export type AttentionReason = { kind: string; level: 'high' | 'normal' | 'praise'; text: string };
+export type AttentionItem = {
+  membershipId: string;
+  name: string;
+  avatarUrl: string | null;
+  phone: string | null;
+  streamId: string;
+  streamName: string;
+  reasons: AttentionReason[];
+  contactedAt: string | null;
+  contactedBy: string | null;
+};
+export type Attention = { items: AttentionItem[]; praise: AttentionItem[]; contacted: AttentionItem[] };
