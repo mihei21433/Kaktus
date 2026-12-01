@@ -172,6 +172,7 @@ export class AuthService {
        values ($1, $2, $3, $4, case when $4::text is null then null else now() end, $5) returning id`,
       [fullName(n.first, n.last), n.first, n.last, fields.consentVersion ?? null, !!fields.isModerator],
     );
+    if (fields.consentVersion) await q.query(`insert into consent_log (user_id, kind, version) values ($1, 'participant', $2)`, [u.id, fields.consentVersion]);
     return { userId: u.id, loginCode: await this.setLoginCode(q, u.id) };
   }
 

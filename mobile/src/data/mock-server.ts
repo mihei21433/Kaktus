@@ -3,7 +3,8 @@ import { addDays, todayKey } from '@/lib/date';
 import { goalPalette } from '@/theme';
 import { Goal, Stream } from './types';
 
-export const CONSENT_VERSION = '2026-11-01';
+/** Действующая редакция документов — см. src/legal/docs.ts */
+export { LEGAL_VERSION as CONSENT_VERSION } from '@/legal/docs';
 
 export function demoStream(): Stream {
   return {

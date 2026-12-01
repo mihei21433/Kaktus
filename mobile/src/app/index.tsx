@@ -1,12 +1,14 @@
 import { Redirect } from 'expo-router';
 
 import { useApp } from '@/data/store';
+import { LEGAL_VERSION } from '@/legal/docs';
 
 /** Точка входа: отправляет на нужный шаг онбординга или в приложение. */
 export default function Index() {
   const { state, loggedIn } = useApp();
   const { consent, membership, profile } = state;
-  if (!consent) return <Redirect href="/consent" />;
+  // нет согласия или вышла новая редакция документов — сначала принять
+  if (!consent || consent.version !== LEGAL_VERSION) return <Redirect href="/consent" />;
   if (loggedIn && state.account?.isModerator) return <Redirect href="/streams" />;
   switch (membership.status) {
     case 'none':

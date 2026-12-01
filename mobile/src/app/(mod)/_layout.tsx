@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router/js-tabs';
 
 import { TabBar, TabDef } from '@/components/tab-bar';
 import { useApp } from '@/data/store';
+import { MODERATOR_TERMS_VERSION } from '@/legal/docs';
 import { colors } from '@/theme';
 
 const TABS: TabDef[] = [
@@ -15,6 +16,7 @@ const TABS: TabDef[] = [
 export default function ModeratorLayout() {
   const { state, loggedIn } = useApp();
   if (!loggedIn || !state.account?.isModerator) return <Redirect href="/" />;
+  if (state.account.modTermsVersion !== MODERATOR_TERMS_VERSION) return <Redirect href="/mod/terms" />;
   return (
     <Tabs
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.bg } }}

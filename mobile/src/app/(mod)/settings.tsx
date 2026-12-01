@@ -39,6 +39,7 @@ export default function ModSettingsScreen() {
       ))}
       <Card style={{ paddingVertical: 0 }}>
         <RowLink title="Код входа" subtitle="личный код для входа на другом телефоне, вместо SMS" onPress={() => router.push('/my-code')} />
+        <RowLink title="Документы" subtitle="соглашение, политика, обязательство модератора" onPress={() => router.push('/consent-settings')} />
         <AppVersionRow />
       </Card>
       <RowLink title="Выйти из аккаунта" color={colors.red} onPress={() => setLogout(true)} />

@@ -34,6 +34,7 @@ type UserRow = {
   first_name: string;
   last_name: string;
   avatar_path: string | null;
+  mod_terms_version: string | null;
 };
 
 /** Полное состояние участника в формате мобильного приложения (AppState). */
@@ -43,7 +44,7 @@ export async function buildState(q: Queryable, userId: string) {
   const stream = m ? await loadStream(q, m.stream_id) : null;
 
   const state = {
-    account: { phone: u.phone, email: u.email, isModerator: u.is_moderator, loginCodeSetAt: u.login_code_set_at },
+    account: { phone: u.phone, email: u.email, isModerator: u.is_moderator, loginCodeSetAt: u.login_code_set_at, modTermsVersion: u.mod_terms_version },
     consent: u.consent_version
       ? { version: u.consent_version, acceptedAt: u.consent_accepted_at, aiTransfer: u.ai_transfer }
       : null,
@@ -143,7 +144,23 @@ export async function meRoutes(app: FastifyInstance, { db, files, auth, push }: 
   app.post('/me/consent', async (req) => {
     const b = parse(z.object({ version: z.string().min(1).max(40) }), req.body);
     await db.query('update users set consent_version = $2, consent_accepted_at = now() where id = $1', [req.userId, b.version]);
+    await db.query(`insert into consent_log (user_id, kind, version) values ($1, 'participant', $2)`, [req.userId, b.version]);
     return { ok: true };
+  });
+
+  /** Обязательство модератора о конфиденциальности: без него кабинет модератора не открывается в приложении. */
+  app.post('/me/moderator-terms', async (req) => {
+    const b = parse(z.object({ version: z.string().min(1).max(40) }), req.body);
+    const [u] = await db.query<{ is_moderator: boolean }>('select is_moderator from users where id = $1', [req.userId]);
+    if (!u?.is_moderator) throw new ApiError(403, 'forbidden', 'Раздел доступен только модераторам');
+    await db.query('update users set mod_terms_version = $2, mod_terms_accepted_at = now() where id = $1', [req.userId, b.version]);
+    await db.query(`insert into consent_log (user_id, kind, version) values ($1, 'moderator', $2)`, [req.userId, b.version]);
+    return { ok: true };
+  });
+
+  /** История принятых документов — для участника и для ответа на проверку. */
+  app.get('/me/consent-log', async (req) => {
+    return db.query('select kind, version, accepted_at as "acceptedAt" from consent_log where user_id = $1 order by accepted_at desc limit 50', [req.userId]);
   });
   app.put('/me/consent', async (req) => {
     const b = parse(z.object({ aiTransfer: z.boolean() }), req.body);

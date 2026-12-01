@@ -279,3 +279,22 @@ describe('Модератору — пуш о новых участниках; у
     assert.ok(h.body.diskFreePct === null || (h.body.diskFreePct >= 0 && h.body.diskFreePct <= 100));
   });
 });
+
+describe('Документы: журнал согласий и обязательство модератора', () => {
+  it('регистрация и повторное согласие попадают в журнал; модератор принимает обязательство', async () => {
+    const owner = await login('+77094000000');
+    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    const code = (await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Док', requireApproval: false })).body.code;
+    const r = await call('POST', '/v1/auth/join', undefined, { streamCode: code, firstName: 'Анна', lastName: 'Смирнова', phone: '87075550000', consentVersion: '2026-11-01' });
+    assert.equal((await call('POST', '/v1/me/consent', r.body.accessToken, { version: '2026-12-01' })).status, 200);
+    const log = await call('GET', '/v1/me/consent-log', r.body.accessToken);
+    assert.deepEqual(log.body.map((x: J) => [x.kind, x.version]), [['participant', '2026-12-01'], ['participant', '2026-11-01']]);
+    assert.equal((await call('GET', '/v1/me/state', r.body.accessToken)).body.consent.version, '2026-12-01');
+
+    assert.equal((await call('POST', '/v1/me/moderator-terms', r.body.accessToken, { version: '2026-12-01' })).status, 403);
+    assert.equal((await call('GET', '/v1/me/state', owner.accessToken)).body.account.modTermsVersion, null);
+    assert.equal((await call('POST', '/v1/me/moderator-terms', owner.accessToken, { version: '2026-12-01' })).status, 200);
+    assert.equal((await call('GET', '/v1/me/state', owner.accessToken)).body.account.modTermsVersion, '2026-12-01');
+    assert.equal((await call('GET', '/v1/me/consent-log', owner.accessToken)).body[0].kind, 'moderator');
+  });
+});
