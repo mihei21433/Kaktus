@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { BY_ID, CATALOG, type Override, type Overrides, type Range, type Sex, streamCatalog } from '../analyses/catalog.js';
-import { buildAnalyses } from '../analyses/service.js';
+import { buildAnalyses, preloadAnalyses } from '../analyses/service.js';
 import { requireModerator, requireOwner, requireStreamAccess } from '../access.js';
 import type { Deps } from '../context.js';
 import type { Queryable } from '../db/index.js';
@@ -358,8 +358,9 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth, pu
     const devCount = new Map<string, { name: string; count: number }>();
     let devOf = 0;
     const rows = [];
+    const batch = await preloadAnalyses(db, members, s);
     for (const m of members) {
-      const a = await buildAnalyses(db, m, s, m.sex);
+      const a = await buildAnalyses(db, m, s, m.sex, batch);
       if (log) await logAccess(db, moderatorId, m.id, 'index');
       const cells: Record<string, number | null> = {};
       for (const x of a.measurements) cells[x.id] = x.index?.total ?? null;

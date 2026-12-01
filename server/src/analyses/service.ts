@@ -9,34 +9,56 @@ import { GROUPS, normFor, normLabel, type Range, scoreOf, type Sex, statusOf, ty
 export const WEIGHTS = { analyses: 0.6, fitness: 0.25, regularity: 0.15 };
 
 type MeasurementRow = { id: string; name: string; opens_on: string; deadline: string; closed_at: Date | null };
+type ValueRow = { measurement_id: string; indicator_id: string; value: unknown; comparator: string };
+type BlankRow = { id: string; measurement_id: string; file_name: string; mime: string; size: number; created_at: Date };
+type Member = { id: string; decided_at: Date | null; requested_at: Date };
 
-export async function buildAnalyses(q: Queryable, membership: { id: string; decided_at: Date | null; requested_at: Date }, stream: StreamRow & { target_index?: number }, sex: Sex | null) {
+/** Данные анализов сразу для многих участников потока — для таблицы индекса и выгрузки (вместо запросов на каждого). */
+export type AnalysesBatch = Awaited<ReturnType<typeof preloadAnalyses>>;
+
+export async function preloadAnalyses(q: Queryable, members: Member[], stream: StreamRow) {
+  const ids = members.map((m) => m.id);
+  const by = <T extends { membership_id: string }>(rows: T[]) => {
+    const g = new Map<string, T[]>();
+    for (const r of rows) (g.get(r.membership_id) ?? g.set(r.membership_id, []).get(r.membership_id)!).push(r);
+    return g;
+  };
+  const measurements = await q.query<MeasurementRow>(
+    `select id, name, opens_on::text as opens_on, deadline::text as deadline, closed_at
+     from measurements where stream_id = $1 order by opens_on, created_at`,
+    [stream.id],
+  );
+  const results = by(await q.query<{ membership_id: string; measurement_id: string; submitted_at: Date }>('select membership_id, measurement_id, submitted_at from measurement_results where membership_id = any($1)', [ids]));
+  const values = by(await q.query<ValueRow & { membership_id: string }>('select membership_id, measurement_id, indicator_id, value, comparator from analysis_values where membership_id = any($1)', [ids]));
+  const blanks = by(
+    await q.query<BlankRow & { membership_id: string }>('select membership_id, id, measurement_id, file_name, mime, size, created_at from blanks where membership_id = any($1) order by created_at', [ids]),
+  );
+  const lastFitness = by(
+    await q.query<{ membership_id: string; norm_id: string; value: unknown }>(
+      'select distinct on (membership_id, norm_id) membership_id, norm_id, value from fitness where membership_id = any($1) order by membership_id, norm_id, date desc',
+      [ids],
+    ),
+  );
+  const stats = await memberStats(q, members, stream);
+  return { measurements, results, values, blanks, lastFitness, stats };
+}
+
+export async function buildAnalyses(q: Queryable, membership: Member, stream: StreamRow & { target_index?: number }, sex: Sex | null, batch?: AnalysesBatch) {
+  batch ??= await preloadAnalyses(q, [membership], stream);
   const today = todayIn(stream.timezone);
   const catalog = streamCatalog(stream.indicator_norms).map((i) => {
     const norm = normFor(i, sex);
     return { id: i.id, group: i.group, name: i.name, unit: i.unit, norm, normLabel: normLabel(norm, i, sex) };
   });
 
-  const ms = await q.query<MeasurementRow>(
-    `select id, name, opens_on::text as opens_on, deadline::text as deadline, closed_at
-     from measurements where stream_id = $1 order by opens_on, created_at`,
-    [stream.id],
-  );
-  const submitted = new Map(
-    (await q.query<{ measurement_id: string; submitted_at: Date }>('select measurement_id, submitted_at from measurement_results where membership_id = $1', [membership.id])).map((r) => [r.measurement_id, r.submitted_at]),
-  );
-  const values = await q.query<{ measurement_id: string; indicator_id: string; value: unknown; comparator: string }>(
-    'select measurement_id, indicator_id, value, comparator from analysis_values where membership_id = $1',
-    [membership.id],
-  );
-  const blanks = await q.query<{ id: string; measurement_id: string; file_name: string; mime: string; size: number; created_at: Date }>(
-    'select id, measurement_id, file_name, mime, size, created_at from blanks where membership_id = $1 order by created_at',
-    [membership.id],
-  );
+  const ms = batch.measurements;
+  const submitted = new Map((batch.results.get(membership.id) ?? []).map((r) => [r.measurement_id, r.submitted_at]));
+  const values: ValueRow[] = batch.values.get(membership.id) ?? [];
+  const blanks: BlankRow[] = batch.blanks.get(membership.id) ?? [];
 
   // Физнормативы и регулярность — общие для всех замеров (на сегодня)
-  const fitness = await fitnessScore(q, membership.id, stream);
-  const st = (await memberStats(q, [membership], stream)).get(membership.id)!;
+  const fitness = fitnessScore(new Map((batch.lastFitness.get(membership.id) ?? []).map((f) => [f.norm_id, Number(f.value)])), stream);
+  const st = batch.stats.get(membership.id)!;
   const reg = [st.taskRate ?? 0, st.statementDays ? st.statementsSent / st.statementDays : 0];
   const regularity = reg.reduce((a, b) => a + b, 0) / reg.length;
 
@@ -103,16 +125,13 @@ export async function buildAnalyses(q: Queryable, membership: { id: string; deci
 const pct = (x: number) => Math.round(x * 100);
 
 /** Физнормативы: среднее по нормативам потока от последнего значения к норме, не выше 100%. */
-async function fitnessScore(q: Queryable, membershipId: string, stream: StreamRow): Promise<number | null> {
+function fitnessScore(last: Map<string, number>, stream: StreamRow): number | null {
   const norms = (stream.norms as { id: string; norm: number }[]) ?? [];
   if (!norms.length || (stream.modules as { steps?: boolean })?.steps === false) return null;
   let sum = 0;
   for (const n of norms) {
-    const [last] = await q.query<{ value: unknown }>(
-      'select value from fitness where membership_id = $1 and norm_id = $2 order by date desc limit 1',
-      [membershipId, n.id],
-    );
-    sum += last ? Math.min(1, Number(last.value) / n.norm) : 0;
+    const v = last.get(n.id);
+    sum += v !== undefined ? Math.min(1, v / n.norm) : 0;
   }
   return sum / norms.length;
 }

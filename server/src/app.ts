@@ -20,9 +20,20 @@ import { moderatorRoutes } from './routes/moderator.js';
 import { streamConfigRoutes } from './routes/stream-config.js';
 import { buildStreamWorkbook } from './export.js';
 
+/** Скрывает токен в адресах подписанных ссылок. */
+export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export))\/)[^/?]+/, '$1***');
+
 export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; messenger?: Messenger; push?: Push } = {}) {
   const app = Fastify({
-    logger: opts.logger ?? true,
+    // В журнал не пишем подписанные ссылки (аудио, бланки, выгрузка): по ним 10 минут открываются данные о здоровье
+    logger:
+      opts.logger === false
+        ? false
+        : {
+            serializers: {
+              req: (r: { method: string; url: string; ip?: string }) => ({ method: r.method, url: redactUrl(r.url), ip: r.ip }),
+            },
+          },
     trustProxy: true,
     bodyLimit: 256 * 1024,
     // подписанные ссылки на аудио длиннее стандартных 100 символов

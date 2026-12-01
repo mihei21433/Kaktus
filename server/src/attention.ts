@@ -87,7 +87,7 @@ export async function attentionList(q: Queryable, streams: StreamRow[]) {
 }
 
 /** Все участники потока, которым нужно внимание (и кого похвалить), с отметками «связались». */
-export async function attentionForStream(q: Queryable, s: StreamRow): Promise<AttentionItem[]> {
+export async function attentionForStream(q: Queryable, s: StreamRow, precomputed?: Map<string, MemberStats>): Promise<AttentionItem[]> {
   const items: AttentionItem[] = [];
   {
     const today = todayIn(s.timezone);
@@ -97,7 +97,7 @@ export async function attentionForStream(q: Queryable, s: StreamRow): Promise<At
       [s.id],
     );
     if (!members.length) return items;
-    const stats = await memberStats(q, members, s);
+    const stats = precomputed ?? (await memberStats(q, members, s));
     const [meas] = await q.query<{ id: string; name: string; deadline: string }>(
       `select id, name, deadline::text as deadline from measurements
        where stream_id = $1 and closed_at is null and opens_on <= $2 and deadline >= $2 order by deadline limit 1`,
