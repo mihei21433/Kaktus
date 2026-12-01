@@ -6,6 +6,7 @@ import type { Queryable } from '../db/index.js';
 import { normalizeCode } from '../lib/crypto.js';
 import { ApiError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { normalizePhone } from '../lib/identity.js';
+import { notifyJoin } from '../notify.js';
 import { avatarUrl, fullName, splitName } from '../people.js';
 import sharp from 'sharp';
 import { parse, zText } from '../lib/validate.js';
@@ -135,7 +136,7 @@ export async function buildState(q: Queryable, userId: string) {
   return state;
 }
 
-export async function meRoutes(app: FastifyInstance, { db, files, auth }: Deps) {
+export async function meRoutes(app: FastifyInstance, { db, files, auth, push }: Deps) {
   app.get('/me/state', async (req) => buildState(db, req.userId));
 
   /* --- Согласие --- */
@@ -232,7 +233,9 @@ export async function meRoutes(app: FastifyInstance, { db, files, auth }: Deps) 
   /* --- Поток --- */
   app.post('/me/join', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     const b = parse(z.object({ code: z.string().trim().min(4).max(12) }), req.body);
-    return db.tx((q) => joinStream(q, req.userId, b.code));
+    const joined = await db.tx((q) => joinStream(q, req.userId, b.code));
+    await notifyJoin(db, push, req.userId, joined).catch((e) => req.log.warn(e, 'пуш модераторам'));
+    return joined;
   });
 
   app.get('/me/membership', async (req) => {

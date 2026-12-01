@@ -56,9 +56,11 @@ export async function registerForPush(): Promise<void> {
 export type PushData = { type?: string; kind?: string; status?: string };
 
 /** Куда вести по нажатию: утреннее напоминание — к заявлению, вечернее и задача — на «Сегодня». */
-export function screenFor(data: PushData): '/statement' | '/today' | '/' | null {
+export function screenFor(data: PushData): '/statement' | '/today' | '/' | '/requests' | '/streams' | null {
   if (data.type === 'reminder') return data.kind === 'morning' ? '/statement' : '/today';
   if (data.type === 'task') return '/today';
   if (data.type === 'membership' || data.type === 'team') return '/';
+  if (data.type === 'request') return '/requests';
+  if (data.type === 'member') return '/streams';
   return null;
 }

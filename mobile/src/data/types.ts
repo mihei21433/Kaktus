@@ -23,6 +23,9 @@ export type Stream = {
   name: string;
   code: string;
   moderator: string;
+  /** Телефон владельца потока «для связи» и фото — если он их указал */
+  moderatorPhone?: string | null;
+  moderatorAvatarUrl?: string | null;
   startDate: string;
   durationDays: number;
   goalDeadline: string;

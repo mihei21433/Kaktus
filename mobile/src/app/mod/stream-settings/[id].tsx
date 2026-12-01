@@ -50,6 +50,8 @@ export default function StreamSettingsScreen() {
       {data ? (
         <>
           <Text style={font.h2}>{data.name}</Text>
+
+          <Caption>Вступление</Caption>
           <Card style={{ gap: 10 }}>
             <Caption color={colors.blue}>Код-приглашение</Caption>
             <Text style={{ color: colors.text, fontSize: 30, fontWeight: '800', letterSpacing: 4 }}>{data.code}</Text>
@@ -80,18 +82,8 @@ export default function StreamSettingsScreen() {
               ) : null}
             </View>
           </Card>
-
-          <Caption>Команда модераторов</Caption>
-          <TeamCard streamId={id} />
-
-          {data.myRole !== 'owner' ? (
-            <Card borderColor="#5A4520" background={colors.orangeDim}>
-              <Small color={colors.text}>Правила, нормы, замеры и напоминания потока меняет владелец — {data.moderator}.</Small>
-            </Card>
-          ) : (
-          <>
-          <Caption>Правила потока</Caption>
-          <Card style={{ gap: 14 }}>
+          {data.myRole === 'owner' ? (
+            <Card style={{ gap: 6 }}>
             <View style={[ui.row, { justifyContent: 'space-between' }]}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.text, fontSize: 15 }}>Подтверждение заявок</Text>
@@ -99,6 +91,58 @@ export default function StreamSettingsScreen() {
               </View>
               <Toggle value={data.requireApproval} onChange={(v) => patch({ requireApproval: v })} />
             </View>
+              <Small style={{ fontSize: 12 }}>Новый участник получает пуш-уведомление о решении, а вы — о каждой новой заявке.</Small>
+            </Card>
+          ) : null}
+
+          {data.myRole !== 'owner' ? (
+            <>
+              <Card borderColor="#5A4520" background={colors.orangeDim}>
+                <Small color={colors.text}>Программу, нормы, замеры и напоминания потока меняет владелец — {data.moderator}.</Small>
+              </Card>
+              <Caption>Команда модераторов</Caption>
+              <TeamCard streamId={id} />
+            </>
+          ) : (
+            <>
+              <Caption>Программа</Caption>
+              <Card>
+                <Small style={{ fontSize: 13 }} color={colors.text}>
+                  Срок потока: {data.durationDays} дней, глобальные цели — до {data.goalDeadline}
+                </Small>
+              </Card>
+          <Card style={{ paddingVertical: 0 }}>
+            <RowLink
+              title="Сроки целей"
+              subtitle={(() => {
+                const h = streamHorizons(data);
+                return `включено ${h.filter((x) => x.enabled).length} из ${h.length}: ${h.filter((x) => x.enabled).map((x) => x.name).join(', ') || 'нет'}`;
+              })()}
+              onPress={() => router.push({ pathname: '/mod/horizons/[id]', params: { id } })}
+            />
+          </Card>
+          <Card style={{ gap: 14 }}>
+            {MODULES.map((m) => (
+              <View key={m.key} style={[ui.row, { justifyContent: 'space-between' }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.text, fontSize: 15 }}>{m.title}</Text>
+                  <Small style={{ fontSize: 12 }}>{m.sub}</Small>
+                </View>
+                <Toggle
+                  value={data.modules[m.key]}
+                  onChange={(v) => (v ? patch({ modules: { [m.key]: true } }) : setTurningOff(m.key))}
+                />
+              </View>
+            ))}
+          </Card>
+          <Card borderColor="#5A4520" background={colors.orangeDim}>
+            <Small color={colors.text}>Выключенный модуль исчезает у участников. Данные сохраняются.</Small>
+          </Card>
+
+              {data.modules.steps ? (
+                <>
+                  <Caption>Шаги и физнормативы</Caption>
+                  <Card style={{ gap: 6 }}>
             <View style={{ gap: 6 }}>
               <Text style={{ color: colors.text, fontSize: 15 }}>Порог шагов в день</Text>
               <View style={ui.row}>
@@ -120,27 +164,15 @@ export default function StreamSettingsScreen() {
                 />
               </View>
             </View>
-            <Small style={{ fontSize: 12 }}>
-              Срок потока: {data.durationDays} дней, цели — до {data.goalDeadline}
-            </Small>
-          </Card>
+                    <Small style={{ fontSize: 12 }}>Ниже порога — день отмечается у модератора как «шаги ниже порога».</Small>
+                  </Card>
+                  <FitnessNormsCard streamId={id} norms={data.norms} onSaved={reload} />
+                </>
+              ) : null}
 
-          <Caption>Цели</Caption>
-          <Card style={{ paddingVertical: 0 }}>
-            <RowLink
-              title="Сроки целей"
-              subtitle={(() => {
-                const h = streamHorizons(data);
-                return `включено ${h.filter((x) => x.enabled).length} из ${h.length}: ${h.filter((x) => x.enabled).map((x) => x.name).join(', ') || 'нет'}`;
-              })()}
-              onPress={() => router.push({ pathname: '/mod/horizons/[id]', params: { id } })}
-            />
-          </Card>
-
-          <Caption>Физнормативы</Caption>
-          <FitnessNormsCard streamId={id} norms={data.norms} onSaved={reload} />
-
-          <Caption>Замеры анализов</Caption>
+              {data.modules.analyses ? (
+                <>
+                  <Caption>Анализы</Caption>
           <MeasurementsCard streamId={id} targetIndex={data.targetIndex} onTarget={(v) => patch({ targetIndex: v })} />
           <Card style={{ paddingVertical: 0 }}>
             <RowLink
@@ -149,8 +181,10 @@ export default function StreamSettingsScreen() {
               onPress={() => router.push({ pathname: '/mod/indicators/[id]', params: { id } })}
             />
           </Card>
+                </>
+              ) : null}
 
-          <Caption>Напоминания</Caption>
+              <Caption>Напоминания</Caption>
           <RemindersCard
             value={data.reminders ?? { enabled: true, morning: '09:00', evening: '21:00' }}
             draft={times}
@@ -161,27 +195,12 @@ export default function StreamSettingsScreen() {
             }}
           />
 
-          <Caption>Модули программы</Caption>
-          <Card style={{ gap: 14 }}>
-            {MODULES.map((m) => (
-              <View key={m.key} style={[ui.row, { justifyContent: 'space-between' }]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.text, fontSize: 15 }}>{m.title}</Text>
-                  <Small style={{ fontSize: 12 }}>{m.sub}</Small>
-                </View>
-                <Toggle
-                  value={data.modules[m.key]}
-                  onChange={(v) => (v ? patch({ modules: { [m.key]: true } }) : setTurningOff(m.key))}
-                />
-              </View>
-            ))}
-          </Card>
-          <Card borderColor="#5A4520" background={colors.orangeDim}>
-            <Small color={colors.text}>Выключенный модуль исчезает у участников. Данные сохраняются.</Small>
-          </Card>
-          <Caption>Шаблон</Caption>
-          <TemplateCard streamId={id} streamName={data.name} onApplied={reload} />
-          </>
+              <Caption>Команда модераторов</Caption>
+              <TeamCard streamId={id} />
+
+              <Caption>Шаблон</Caption>
+              <TemplateCard streamId={id} streamName={data.name} onApplied={reload} />
+            </>
           )}
 
           <ConfirmDialog

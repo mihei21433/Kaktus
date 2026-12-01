@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
-import { Text } from 'react-native';
+import { Linking, Text, View } from 'react-native';
+
+import { Avatar } from '@/components/mod-ui';
 
 import { useApp } from '@/data/store';
-import { Caption, Card, Header, Screen } from '@/ui';
+import { Button, Caption, Card, Header, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
 export default function MyStream() {
@@ -19,9 +21,29 @@ export default function MyStream() {
   return (
     <Screen header={<Header title="Мой поток" onBack={() => router.back()} />}>
       <Text style={font.h2}>{s.name}</Text>
-      <Card style={{ gap: 4 }}>
-        <Caption>Модератор</Caption>
-        <Text style={font.title}>{s.moderator}</Text>
+      <Card style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Avatar name={s.moderator} size={48} uri={s.moderatorAvatarUrl} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Caption>Модератор</Caption>
+            <Text style={font.title}>{s.moderator}</Text>
+            {s.moderatorPhone ? <Small>{s.moderatorPhone}</Small> : null}
+          </View>
+        </View>
+        {s.moderatorPhone ? (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button title="Позвонить" variant="secondary" small style={{ flex: 1 }} onPress={() => Linking.openURL(`tel:${s.moderatorPhone}`)} />
+            <Button
+              title="WhatsApp"
+              variant="secondary"
+              small
+              style={{ flex: 1 }}
+              onPress={() => Linking.openURL(`https://wa.me/${s.moderatorPhone!.replace(/\D/g, '')}`)}
+            />
+          </View>
+        ) : (
+          <Small style={{ fontSize: 12 }}>Модератор пока не указал телефон для связи.</Small>
+        )}
       </Card>
       <Card style={{ gap: 6 }}>
         <Caption>Разделы потока</Caption>

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { Deps } from '../context.js';
+import { notifyJoin } from '../notify.js';
 import { joinStream } from './me.js';
 import { normalizeCode } from '../lib/crypto.js';
 import { badRequest, conflict } from '../lib/errors.js';
@@ -10,7 +11,7 @@ import { parse, zText } from '../lib/validate.js';
 
 const zChannel = z.enum(['sms', 'email']);
 
-export async function authRoutes(app: FastifyInstance, { auth, db }: Deps) {
+export async function authRoutes(app: FastifyInstance, { auth, db, push }: Deps) {
   const strict = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
 
   app.post('/auth/request-code', strict, async (req) => {
@@ -49,7 +50,7 @@ export async function authRoutes(app: FastifyInstance, { auth, db }: Deps) {
     if (!name) throw badRequest('no_name', 'Укажите имя');
     if (b.firstName !== undefined && !b.phone) throw badRequest('no_phone', 'Укажите номер телефона');
     const phone = b.phone ? normalizePhone(b.phone) : null;
-    return db.tx(async (q) => {
+    const res = await db.tx(async (q) => {
       if (phone) {
         // один человек — одна заявка: тот же номер в этом потоке уже есть
         const [dup] = await q.query(
@@ -62,8 +63,10 @@ export async function authRoutes(app: FastifyInstance, { auth, db }: Deps) {
       const { userId, loginCode } = await auth.createCodeUser(q, { name, firstName: b.firstName, lastName: b.lastName, consentVersion: b.consentVersion });
       if (phone) await q.query('update users set contact_phone = $2 where id = $1', [userId, phone]);
       const joined = await joinStream(q, userId, b.streamCode);
-      return { ...(await auth.issueFor(q, userId)), userId, loginCode, membership: joined.status };
+      return { tokens: { ...(await auth.issueFor(q, userId)), userId, loginCode, membership: joined.status }, joined };
     });
+    await notifyJoin(db, push, res.tokens.userId, res.joined).catch((e) => req.log.warn(e, 'пуш модераторам'));
+    return res.tokens;
   });
 
   /** Вход по личному коду входа (новый телефон, после выхода из аккаунта). */

@@ -1,6 +1,7 @@
 /** Потоки: создание с настройками по умолчанию, представление для приложения. */
 import type { Queryable } from './db/index.js';
 import { streamCode } from './lib/crypto.js';
+import { avatarUrl } from './people.js';
 import { addDays } from './lib/time.js';
 import { applySettings, templateOf } from './templates.js';
 
@@ -85,11 +86,14 @@ export type StreamRow = {
   indicator_norms: unknown;
   horizons: unknown;
   moderator: string;
+  moderator_phone: string | null;
+  moderator_avatar: string | null;
 };
 
 export const STREAM_SELECT = `
   select s.id, s.name, s.code, s.timezone, s.start_date::text as start_date, s.duration_days, s.goal_deadline,
-         s.steps_threshold, s.require_approval, s.modules, s.norms, s.reminders, s.target_index, s.indicator_norms, s.horizons, coalesce(nullif(u.name, ''), 'Модератор') as moderator
+         s.steps_threshold, s.require_approval, s.modules, s.norms, s.reminders, s.target_index, s.indicator_norms, s.horizons, coalesce(nullif(u.name, ''), 'Модератор') as moderator,
+         u.contact_phone as moderator_phone, u.avatar_path as moderator_avatar
   from streams s join users u on u.id = s.owner_id`;
 
 /** Поток в формате мобильного приложения (тип Stream). */
@@ -99,6 +103,9 @@ export function streamView(s: StreamRow) {
     name: s.name,
     code: s.code,
     moderator: s.moderator,
+    // контакт владельца потока: только телефон, который он сам указал «для связи», и фото
+    moderatorPhone: s.moderator_phone ?? null,
+    moderatorAvatarUrl: avatarUrl(s.moderator_avatar),
     startDate: s.start_date,
     durationDays: s.duration_days,
     goalDeadline: s.goal_deadline,

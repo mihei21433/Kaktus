@@ -71,7 +71,7 @@ export default function ProfileScreen() {
           value={state.reminders.enabled === false ? 'выключены' : `${state.reminders.morning}, ${state.reminders.evening}`}
         />
         <View style={{ height: 1, backgroundColor: colors.border }} />
-        <RowLink title="Мой поток" value={stream.name} onPress={() => router.push('/my-stream')} />
+        <RowLink title="Мой поток" subtitle="разделы и контакт модератора" value={stream.name} onPress={() => router.push('/my-stream')} />
       </Card>
       <RowLink title={state.demo ? 'Выйти из демо' : 'Выйти из аккаунта'} color={colors.blue} onPress={() => setLogout(true)} />
       {!state.demo ? <RowLink title="Выйти из потока" color={colors.red} onPress={() => setLeave(true)} /> : null}

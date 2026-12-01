@@ -13,6 +13,7 @@ import { loadConfig } from '../src/config.js';
 import { Db, migrate, openDb } from '../src/db/index.js';
 
 
+const pushes: { userId: string; title: string; body: string; data: unknown }[] = [];
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 
@@ -26,7 +27,7 @@ before(async () => {
   app = await buildApp(db, loadConfig({ NODE_ENV: 'test', DEV_RETURN_CODES: 'true', UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), 'kaktus-avatars-')) }), {
     logger: false,
     messenger: { sendSms: async () => {}, sendEmail: async () => {} },
-    push: { notifyUser: async () => {} },
+    push: { notifyUser: async (userId: string, title: string, body: string, data?: unknown) => void pushes.push({ userId, title, body, data }) },
   });
 });
 after(async () => {
@@ -245,5 +246,36 @@ describe('Аккаунт: имя, фамилия, телефон, фото', () 
     assert.equal(so.body.account.phone, '+77092000000');
     const team = await call('GET', `/v1/mod/streams/${(await db.query<{ id: string }>('select id from streams where name = $1', ['Зима']))[0].id}/team`, owner.accessToken);
     assert.equal(team.body.members[0].contact, '+77015551111');
+  });
+});
+
+describe('Модератору — пуш о новых участниках; участнику — контакт модератора', () => {
+  it('заявка и мгновенное вступление присылают пуш команде; контакт владельца виден участнику', async () => {
+    const owner = await login('+77093000000');
+    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await call('PUT', '/v1/me/account', owner.accessToken, { firstName: 'Марина', lastName: 'Ковалёва', phone: '87015550101' });
+    const s1 = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Весна-2', requireApproval: true });
+    const s2 = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Лето-2', requireApproval: false });
+
+    pushes.length = 0;
+    const a = await call('POST', '/v1/auth/join', undefined, { streamCode: s1.body.code, firstName: 'Анна', lastName: 'Смирнова', phone: '87071110000', consentVersion: 'v1' });
+    assert.equal(a.status, 200);
+    assert.deepEqual(pushes.map((p) => [p.userId, p.title, p.body, p.data]), [[owner.userId, 'Новая заявка', 'Анна Смирнова хочет вступить в «Весна-2»', { type: 'request' }]]);
+
+    pushes.length = 0;
+    const b = await call('POST', '/v1/auth/join', undefined, { streamCode: s2.body.code, firstName: 'Борис', lastName: 'Ли', phone: '87071110001', consentVersion: 'v1' });
+    assert.deepEqual(pushes.map((p) => [p.title, p.data]), [['Новый участник', { type: 'member' }]]);
+    assert.match(pushes[0].body, /Борис Ли вступил\(а\) в «Лето-2»/);
+
+    const st = await call('GET', '/v1/me/state', b.body.accessToken);
+    assert.equal(st.body.membership.stream.moderator, 'Марина Ковалёва');
+    assert.equal(st.body.membership.stream.moderatorPhone, '+77015550101');
+    assert.equal(st.body.membership.stream.moderatorAvatarUrl, null);
+  });
+
+  it('/health сообщает свободное место на диске', async () => {
+    const h = await call('GET', '/health');
+    assert.equal(h.body.ok, true);
+    assert.ok(h.body.diskFreePct === null || (h.body.diskFreePct >= 0 && h.body.diskFreePct <= 100));
   });
 });

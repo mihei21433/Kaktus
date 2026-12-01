@@ -1,3 +1,4 @@
+import { statfs } from 'node:fs/promises';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
@@ -64,7 +65,17 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
   };
 
   // version — коммит, с которого собран сервер: по нему автовыкатка понимает, что сервер обновился
-  app.get('/health', async () => ({ ok: true, version: process.env.GIT_SHA || 'dev' }));
+  app.get('/health', async () => {
+    // свободное место на диске с файлами (голосовые, бланки, фото): слежка предупреждает заранее
+    let diskFreePct: number | null = null;
+    try {
+      const st = await statfs(cfg.uploadDir);
+      diskFreePct = Math.round((st.bavail / st.blocks) * 100);
+    } catch {
+      // папки ещё нет — до первой загрузки
+    }
+    return { ok: true, version: process.env.GIT_SHA || 'dev', diskFreePct };
+  });
 
   app.get('/v1/files/blank/:token', async (req, reply) => {
     const { token } = req.params as { token: string };
