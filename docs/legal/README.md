@@ -28,7 +28,7 @@
 
 ## Заполнить до публикации
 
-- [ ] ФИО и ИИН оператора — `OPERATOR` в `mobile/src/legal/docs.ts`.
+- [x] ФИО и ИИН оператора — `OPERATOR` в `mobile/src/legal/docs.ts`.
 
 ## Вопросы юристу
 
