@@ -23,7 +23,11 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "app.kaktus.mobile",
-      "runtimeVersion": "03cacccf11501cdd47ab2552a8b19b1d106883b2"
+      "runtimeVersion": "2",
+      "permissions": [
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+      ]
     },
     "web": {
       "output": "single",
@@ -58,7 +62,17 @@
           "cameraPermission": "«Кактус» использует камеру, чтобы сфотографировать бланк анализов.",
           "photosPermission": "«Кактус» открывает фото, чтобы вы могли загрузить бланк анализов."
         }
-      ]
+      ],
+      "react-native-health-connect",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -59,6 +59,8 @@ export type DayView = {
   date: string;
   tasks: { id: string; text: string; done: boolean; fromModerator: boolean; doneAt?: string }[];
   steps: number | null;
+  /** Откуда шаги: Samsung Health, скриншот, вручную */
+  stepsSource?: string | null;
   statement: { text: string; sentAt: string; kind: 'text' | 'voice'; durationSec: number | null } | null;
 };
 

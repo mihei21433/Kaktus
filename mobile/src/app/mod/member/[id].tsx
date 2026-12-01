@@ -341,7 +341,12 @@ function StepsTab({ d }: { d: Dossier }) {
       ) : (
         <Card style={{ gap: 8 }}>
           {reported.map((x) => (
-            <Row key={x.date} label={formatDayMonth(x.date)} value={formatNumber(x.steps!)} valueColor={x.steps! >= threshold ? colors.green : colors.orange} />
+            <Row
+              key={x.date}
+              label={x.stepsSource ? `${formatDayMonth(x.date)} · ${x.stepsSource}` : formatDayMonth(x.date)}
+              value={formatNumber(x.steps!)}
+              valueColor={x.steps! >= threshold ? colors.green : colors.orange}
+            />
           ))}
         </Card>
       )}

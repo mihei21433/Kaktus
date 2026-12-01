@@ -8,6 +8,7 @@ import { LaunchScreen, useLaunchUpdate } from '@/components/launch-screen';
 import { NotificationRouter } from '@/components/notification-router';
 import { OfflineBanner } from '@/components/offline-banner';
 import { AppProvider, useApp } from '@/data/store';
+import '@/lib/steps-background';
 import { colors } from '@/theme';
 
 const theme = {

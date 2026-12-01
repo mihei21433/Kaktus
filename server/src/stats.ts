@@ -4,6 +4,7 @@
  */
 import type { Queryable } from './db/index.js';
 import { addDays, todayIn } from './lib/time.js';
+import { stepsSourceLabel } from './steps-source.js';
 
 export type MemberLabel = 'new' | 'on_plan' | 'behind' | 'no_reports';
 
@@ -18,6 +19,8 @@ export type DayView = {
   date: string;
   tasks: { id: string; text: string; done: boolean; fromModerator: boolean; doneAt?: string }[];
   steps: number | null;
+  /** Откуда шаги: Samsung Health, Google Fit, скриншот, вручную */
+  stepsSource: string | null;
   statement: { text: string; sentAt: string; kind: string; durationSec: number | null } | null;
 };
 
@@ -65,8 +68,8 @@ export async function memberStats(
     'select membership_id, date::text as date, text, sent_at, kind, duration_sec from statements where membership_id = any($1) and date >= $2',
     [ids, from],
   );
-  const steps = await q.query<{ membership_id: string; date: string; count: number }>(
-    'select membership_id, date::text as date, count from steps where membership_id = any($1) and date >= $2',
+  const steps = await q.query<{ membership_id: string; date: string; count: number; source: string; origin: string | null }>(
+    'select membership_id, date::text as date, count, source, origin from steps where membership_id = any($1) and date >= $2',
     [ids, from],
   );
 
@@ -88,6 +91,7 @@ export async function memberStats(
     const repeatDaily = new Set(myTasks.filter((t) => t.repeat_daily).map((t) => t.id));
     const myStatements = new Map((statementsBy.get(m.id) ?? []).map((s) => [s.date, s]));
     const mySteps = new Map((stepsBy.get(m.id) ?? []).map((s) => [s.date, s.count]));
+    const mySource = new Map((stepsBy.get(m.id) ?? []).map((s) => [s.date, stepsSourceLabel(s.source, s.origin)]));
 
     const days: DayView[] = [];
     for (let i = 0; i < HISTORY_DAYS; i++) {
@@ -104,6 +108,7 @@ export async function memberStats(
         date,
         tasks: dayTasks,
         steps: mySteps.get(date) ?? null,
+        stepsSource: mySource.get(date) ?? null,
         statement: st ? { text: st.text, sentAt: st.sent_at.toISOString?.() ?? String(st.sent_at), kind: st.kind, durationSec: st.duration_sec } : null,
       });
     }

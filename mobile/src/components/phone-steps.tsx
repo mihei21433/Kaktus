@@ -1,0 +1,108 @@
+/** Шаги из телефона: подключение Health Connect и состояние синхронизации (только Android). */
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Text, View } from 'react-native';
+
+import { useApp } from '@/data/store';
+import { formatNumber, todayKey } from '@/lib/date';
+import { connectPhoneSteps, openHealthConnectInStore, openHealthConnectSettings, phoneStepsStatus, type PhoneStepsStatus } from '@/lib/health-steps';
+import { Button, Card, LinkButton, Small } from '@/ui';
+import { colors, font } from '@/theme';
+
+export function PhoneStepsCard() {
+  const { state, actions } = useApp();
+  const [status, setStatus] = useState<PhoneStepsStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const today = todayKey();
+  const steps = state.steps[today];
+  const source = state.stepsSource?.[today];
+
+  const check = useCallback(() => {
+    void phoneStepsStatus().then(setStatus);
+  }, []);
+  useFocusEffect(check);
+
+  const connect = async () => {
+    setBusy(true);
+    try {
+      const ok = await connectPhoneSteps();
+      setDenied(!ok);
+      if (ok) await actions.syncPhoneSteps();
+      check();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const update = async () => {
+    setBusy(true);
+    try {
+      await actions.syncPhoneSteps();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!status) return null;
+
+  if (status === 'needs_install' || status === 'needs_update') {
+    return (
+      <Card style={{ gap: 10 }}>
+        <Text style={font.title}>Нужно приложение Health Connect</Text>
+        <Small color={colors.text}>
+          Шаги берутся из телефона через Health Connect от Google — туда их передают Samsung Health, Google Fit, Mi Fitness и браслеты.
+          {status === 'needs_update' ? ' Обновите его в Google Play.' : ' Установите его из Google Play, затем вернитесь сюда.'}
+        </Small>
+        <Button title={status === 'needs_update' ? 'Обновить Health Connect' : 'Установить Health Connect'} onPress={openHealthConnectInStore} />
+      </Card>
+    );
+  }
+
+  if (status === 'not_connected') {
+    return (
+      <Card style={{ gap: 10 }}>
+        <Text style={font.title}>Подключите шаги из телефона</Text>
+        <Small color={colors.text}>
+          Шаги будут приходить сами из Samsung Health, Google Fit, Mi Fitness или браслета — вводить их не нужно. Приложение просит доступ только к шагам.
+        </Small>
+        <Button title={busy ? 'Подключаем…' : 'Подключить шаги'} disabled={busy} onPress={connect} />
+        {denied ? (
+          <>
+            <Small style={{ fontSize: 12 }} color={colors.orange}>
+              Доступ не выдан. Откройте настройки Health Connect → «Приложения» → «Кактус» и разрешите «Шаги».
+            </Small>
+            <LinkButton title="Открыть настройки Health Connect" color={colors.blue} onPress={openHealthConnectSettings} />
+          </>
+        ) : null}
+      </Card>
+    );
+  }
+
+  // подключено
+  return (
+    <Card style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <View>
+          <Small style={{ fontSize: 12 }}>Сегодня</Small>
+          <Text style={[font.h1, { fontSize: 30 }]}>{formatNumber(steps ?? 0)}</Text>
+        </View>
+        <Small style={{ fontSize: 12 }} color={colors.green}>
+          ● из телефона{source && source !== 'телефон' ? ` · ${source}` : ''}
+        </Small>
+      </View>
+      <Small style={{ fontSize: 12 }}>
+        Шаги обновляются сами: при открытии приложения и в фоне. За прошлые дни итог досылается автоматически — до 7 дней назад. Шаги, введённые вручную в
+        других приложениях, не учитываются.
+      </Small>
+      <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
+        <LinkButton title={busy ? 'Обновляем…' : 'Обновить сейчас'} onPress={update} />
+        <LinkButton title="Настройки Health Connect" color={colors.blue} onPress={openHealthConnectSettings} />
+      </View>
+      {!steps ? (
+        <Small style={{ fontSize: 12 }} color={colors.orange}>
+          Шагов за сегодня пока нет. Если вы ходите с Samsung Health: Samsung Health → Настройки → Health Connect — включите передачу шагов.
+        </Small>
+      ) : null}
+    </Card>
+  );
+}

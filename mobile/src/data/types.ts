@@ -136,6 +136,8 @@ export type AppState = {
   tasks: Task[];
   statements: Record<string, Statement>;
   steps: Record<string, number>;
+  /** Откуда шаги за день: «Samsung Health», «скриншот», «вручную» */
+  stepsSource?: Record<string, string>;
   fitness: Record<string, Record<string, number>>;
   reminders: Reminders;
   /** Короткая сводка анализов с сервера: открытый замер и последний индекс */
