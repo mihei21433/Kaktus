@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Linking, ScrollView, Text, View } from 'react-native';
 
 import { Avatar, LabelTag, LoadState } from '@/components/mod-ui';
 import { VoicePlayer } from '@/components/voice-player';
@@ -12,7 +12,7 @@ import { useApp } from '@/data/store';
 import { streamHorizons } from '@/data/types';
 import { mmss } from '@/lib/audio';
 import { formatDayMonth, formatNumber, formatTime, plural } from '@/lib/date';
-import { Button, Caption, Card, Chip, ConfirmDialog, Header, Ionicons, ProgressBar, Screen, Small, Stat, Tag, ui } from '@/ui';
+import { ActionSheet, Button, Caption, Card, Chip, ConfirmDialog, Header, Ionicons, ProgressBar, Screen, Small, Stat, Tag, ui } from '@/ui';
 import { colors, font } from '@/theme';
 import { CodeDialog } from '@/components/code-box';
 
@@ -36,6 +36,9 @@ export default function DossierScreen() {
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [confirmCode, setConfirmCode] = useState(false);
   const [newCode, setNewCode] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  const assign = () => router.push({ pathname: '/mod/assign/[id]', params: { id } });
+  const phone = data?.member.contact && /^\+?\d[\d\s()-]{6,}$/.test(data.member.contact) ? data.member.contact : null;
 
   const issueCode = async () => {
     try {
@@ -56,7 +59,16 @@ export default function DossierScreen() {
   };
 
   return (
-    <Screen header={<Header title="Досье" onBack={() => router.back()} />}>
+    <Screen
+      header={
+        <Header
+          title="Досье"
+          onBack={() => router.back()}
+          rightIcon={data ? 'ellipsis-horizontal' : undefined}
+          rightColor={colors.blue}
+          onRight={data ? () => setMenu(true) : undefined}
+        />
+      }>
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
       {data ? (
         <>
@@ -82,20 +94,31 @@ export default function DossierScreen() {
           </ScrollView>
 
           {tab === 'overview' ? <OverviewTab d={data} /> : null}
-          {tab === 'tasks' ? <TasksTab d={data} /> : null}
+          {tab === 'tasks' ? <TasksTab d={data} onAssign={data.member.blocked ? undefined : assign} /> : null}
           {tab === 'goals' ? <GoalsTab d={data} /> : null}
           {tab === 'steps' ? <StepsTab d={data} /> : null}
           {tab === 'statements' ? <StatementsTab d={data} /> : null}
           {tab === 'analyses' ? <AnalysesTab memberId={id} /> : null}
 
-          {!data.member.blocked ? (
-            <Button title="Поставить задачу" variant="blue" onPress={() => router.push({ pathname: '/mod/assign/[id]', params: { id } })} />
-          ) : null}
-          <Button title="Выдать новый код входа" variant="secondary" onPress={() => setConfirmCode(true)} />
-          <Button
-            title={data.member.blocked ? 'Разблокировать участника' : 'Заблокировать участника'}
-            variant="secondary"
-            onPress={() => (data.member.blocked ? toggleBlock() : setConfirmBlock(true))}
+          <ActionSheet
+            visible={menu}
+            title={data.member.name}
+            onClose={() => setMenu(false)}
+            items={[
+              ...(!data.member.blocked ? [{ label: 'Поставить задачу', color: colors.blue, onPress: assign }] : []),
+              ...(phone
+                ? [
+                    { label: 'Позвонить', onPress: () => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`) },
+                    { label: 'Написать в WhatsApp', onPress: () => void Linking.openURL(`https://wa.me/${phone.replace(/\D/g, '')}`) },
+                  ]
+                : []),
+              { label: 'Выдать новый код входа', onPress: () => setConfirmCode(true) },
+              {
+                label: data.member.blocked ? 'Разблокировать участника' : 'Заблокировать участника',
+                color: data.member.blocked ? colors.green : colors.red,
+                onPress: () => (data.member.blocked ? void toggleBlock() : setConfirmBlock(true)),
+              },
+            ]}
           />
           <ConfirmDialog
             visible={confirmCode}
@@ -197,13 +220,14 @@ function Row({ label, value, valueColor }: { label: string; value: string; value
 
 type TaskFilter = 'all' | 'moderator' | 'undone';
 
-function TasksTab({ d }: { d: Dossier }) {
+function TasksTab({ d, onAssign }: { d: Dossier; onAssign?: () => void }) {
   const [f, setF] = useState<TaskFilter>('all');
   const pick = (day: DayView) =>
     day.tasks.filter((t) => (f === 'all' ? true : f === 'moderator' ? t.fromModerator : !t.done));
   const days = d.days.filter((day) => pick(day).length);
   return (
     <>
+      {onAssign ? <Button title="Поставить задачу" variant="blue" small onPress={onAssign} /> : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Stat label="Выполнение" value={pct(d.stats.taskRate)} />
         <Stat label="Серия" value={String(d.stats.streak)} />
