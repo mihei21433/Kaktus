@@ -521,6 +521,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       req.body,
     );
     await requireOwner(db, req.userId, id);
+    if (b.norms.some((n) => /^шаг/i.test(n.name.trim()))) throw badRequest('steps_norm', 'Шаги уже есть в нормативах первой строкой — это порог шагов в день');
     // У старых нормативов сохраняем id — к нему привязаны уже внесённые результаты
     const seen = new Set<string>();
     const norms = b.norms.map((n) => {

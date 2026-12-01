@@ -29,7 +29,6 @@ export default function StreamSettingsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { showError } = useApp();
   const { data, error, loading, reload } = useQuery<Settings>(`/v1/mod/streams/${id}`);
-  const [threshold, setThreshold] = useState<string | null>(null);
   const [turningOff, setTurningOff] = useState<ModuleKey | null>(null);
   const [newCode, setNewCode] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -137,32 +136,8 @@ export default function StreamSettingsScreen() {
 
               {data.modules.steps ? (
                 <>
-                  <Caption>Шаги и физнормативы</Caption>
-                  <Card style={{ gap: 6 }}>
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.text, fontSize: 15 }}>Порог шагов в день</Text>
-              <View style={ui.row}>
-                <TextInput
-                  value={threshold ?? String(data.stepsThreshold)}
-                  onChangeText={(v) => setThreshold(v.replace(/\D/g, '').slice(0, 6))}
-                  keyboardType="number-pad"
-                  style={{ flex: 1, height: 42, color: colors.text, backgroundColor: colors.input, borderRadius: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border }}
-                />
-                <Button
-                  title="Сохранить"
-                  variant="blue"
-                  small
-                  disabled={threshold === null || threshold === String(data.stepsThreshold) || !threshold}
-                  onPress={async () => {
-                    await patch({ stepsThreshold: Number(threshold) });
-                    setThreshold(null);
-                  }}
-                />
-              </View>
-            </View>
-                    <Small style={{ fontSize: 12 }}>Ниже порога — день отмечается у модератора как «шаги ниже порога».</Small>
-                  </Card>
-                  <FitnessNormsCard streamId={id} norms={data.norms} onSaved={reload} />
+                  <Caption>Физнормативы</Caption>
+                  <FitnessNormsCard streamId={id} norms={data.norms} stepsThreshold={data.stepsThreshold} onSaved={reload} />
                 </>
               ) : null}
 
