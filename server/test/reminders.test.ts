@@ -47,7 +47,7 @@ describe('Напоминания', () => {
 
   it('подготовка: поток и два участника', async () => {
     mod = await login('+77020000000');
-    await db.query('update users set is_moderator = true where id = $1', [mod.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [mod.userId]);
     const s = await call('POST', '/v1/mod/streams', mod.accessToken, { name: 'Поток', requireApproval: false });
     streamId = s.body.id;
     assert.deepEqual(s.body.reminders, { enabled: true, morning: '09:00', evening: '21:00' });

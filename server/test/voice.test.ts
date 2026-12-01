@@ -57,7 +57,7 @@ describe('Голосовые заявления', () => {
 
   it('подготовка', async () => {
     mod = await login('+77030000000');
-    await db.query('update users set is_moderator = true where id = $1', [mod.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [mod.userId]);
     const s = await call('POST', '/v1/mod/streams', mod.accessToken, { name: 'Поток', requireApproval: false });
     anna = await login('+77030000001');
     await call('POST', '/v1/me/consent', anna.accessToken, { version: 'v1' });

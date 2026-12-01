@@ -106,7 +106,7 @@ describe('Кактус API', () => {
 
   it('модератор (вход по почте) создаёт поток', async () => {
     mod = await login('email', 'Marina@Example.kz');
-    await db.query(`update users set is_moderator = true, name = 'Марина Ковалёва' where id = $1`, [mod.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer', name = 'Марина Ковалёва' where id = $1`, [mod.userId]);
     const s = await call('POST', '/v1/mod/streams', mod.accessToken, { name: 'Поток «Весна»', durationDays: 90 });
     assert.equal(s.status, 200, JSON.stringify(s.body));
     assert.match(s.body.code, /^[A-Z]{6}$/);

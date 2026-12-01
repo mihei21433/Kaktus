@@ -4,7 +4,8 @@ import { Pressable, Text, View } from 'react-native';
 
 import { Avatar, LoadState } from '@/components/mod-ui';
 import { api } from '@/data/api';
-import { MemberRow, Overview, useQuery } from '@/data/mod';
+import { MemberRow, Overview, ROLE_LABEL, useQuery } from '@/data/mod';
+import { useApp } from '@/data/store';
 import { plural } from '@/lib/date';
 import { Button, Caption, Card, Field, Header, Ionicons, RowLink, Screen, Small, Stat, Tag } from '@/ui';
 import { colors, font } from '@/theme';
@@ -12,9 +13,11 @@ import { colors, font } from '@/theme';
 export default function StreamsScreen() {
   const { data, error, loading, reload } = useQuery<Overview>('/v1/mod/overview');
   const [search, setSearch] = useState('');
+  const { state } = useApp();
+  const staff = !!state.account?.platformRole;
 
   return (
-    <Screen inTabs header={<Header title="Потоки" rightIcon="add" rightColor={colors.blue} onRight={() => router.push('/mod/stream-new')} />}>
+    <Screen inTabs header={<Header title="Потоки" rightIcon={staff ? 'add' : undefined} rightColor={colors.blue} onRight={staff ? () => router.push('/mod/stream-new') : undefined} />}>
       <Field value={search} onChangeText={setSearch} placeholder="Поиск по потокам и участникам" focusColor={colors.blue} />
       {data?.streams.length ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -44,10 +47,16 @@ export default function StreamsScreen() {
           {data.streams.length === 0 ? (
             <Card style={{ gap: 8, alignItems: 'center', paddingVertical: 24 }}>
               <Text style={font.title}>Потоков пока нет</Text>
-              <Small style={{ textAlign: 'center' }}>Создайте первый поток — участники вступят в него по коду.</Small>
-              <Text style={{ color: colors.blue, fontWeight: '600', marginTop: 4 }} onPress={() => router.push('/mod/stream-new')}>
-                + Создать поток
-              </Text>
+              {staff ? (
+                <>
+                  <Small style={{ textAlign: 'center' }}>Создайте первый поток — участники вступят в него по коду.</Small>
+                  <Text style={{ color: colors.blue, fontWeight: '600', marginTop: 4 }} onPress={() => router.push('/mod/stream-new')}>
+                    + Создать поток
+                  </Text>
+                </>
+              ) : (
+                <Small style={{ textAlign: 'center' }}>Вас ещё не добавили в команду потока. Попросите тренера или координатора.</Small>
+              )}
             </Card>
           ) : null}
           {data.streams.map((s) => {
@@ -67,7 +76,7 @@ export default function StreamsScreen() {
                       {s.members} {plural(s.members, ['участник', 'участника', 'участников'])} · код {s.code}
                     </Small>
                   </View>
-                  {s.myRole === 'moderator' ? <Tag label="В КОМАНДЕ" color={colors.blue} /> : <Tag label="АКТИВЕН" color={colors.green} />}
+                  <Tag label={(ROLE_LABEL[s.myRole] ?? 'Модератор').toUpperCase()} color={s.myRole === 'owner' || s.myRole === 'trainer' ? colors.green : colors.blue} />
                 </View>
                 {s.members ? (
                   <>

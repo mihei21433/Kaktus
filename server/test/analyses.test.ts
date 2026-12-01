@@ -58,7 +58,7 @@ describe('Анализы', () => {
 
   it('подготовка: поток, участница и участник', async () => {
     mod = await login('+77040000000');
-    await db.query(`update users set is_moderator = true, name = 'Марина' where id = $1`, [mod.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer', name = 'Марина' where id = $1`, [mod.userId]);
     const s = await call('POST', '/v1/mod/streams', mod.accessToken, { name: 'Поток', requireApproval: false });
     streamId = s.body.id;
     assert.equal(s.body.targetIndex, 75);

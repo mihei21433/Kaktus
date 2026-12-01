@@ -43,21 +43,23 @@ async function login(target: string) {
   return (await call('POST', '/v1/auth/verify', undefined, { channel: 'sms', target, code: r.body.devCode })).body as { accessToken: string; userId: string };
 }
 
-describe('Команда модераторов', () => {
+describe('Команда и роли', () => {
   let owner: { accessToken: string; userId: string };
   let helper: { accessToken: string; userId: string };
   let participant: { accessToken: string; userId: string };
   let streamId: string;
 
-  it('владелец создаёт поток и видит себя в команде', async () => {
+  it('тренер создаёт поток и видит себя в команде', async () => {
     owner = await login('+77050000000');
-    await db.query(`update users set is_moderator = true, name = 'Марина' where id = $1`, [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer', name = 'Марина' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Поток', requireApproval: false });
     streamId = s.body.id;
     const t = await call('GET', `/v1/mod/streams/${streamId}/team`, owner.accessToken);
-    assert.equal(t.body.myRole, 'owner');
+    assert.equal(t.body.myRole, 'trainer');
     assert.equal(t.body.members.length, 1);
+    assert.equal(t.body.members[0].role, 'trainer');
     assert.equal(t.body.members[0].isMe, true);
+    assert.equal((await call('GET', '/v1/me/state', owner.accessToken)).body.account.platformRole, 'trainer');
 
     participant = await login('+77050000009');
     await call('POST', '/v1/me/consent', participant.accessToken, { version: 'v1' });
@@ -77,6 +79,7 @@ describe('Команда модераторов', () => {
     assert.deepEqual(pushes.at(-1)?.data, { type: 'team' });
     const st = await call('GET', '/v1/me/state', helper.accessToken);
     assert.equal(st.body.account.isModerator, true);
+    assert.equal(st.body.account.platformRole, null);
     const list = await call('GET', '/v1/mod/streams', helper.accessToken);
     assert.equal(list.body.length, 1);
     assert.equal(list.body[0].myRole, 'moderator');
@@ -86,35 +89,83 @@ describe('Команда модераторов', () => {
     const again = await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77050000001' });
     assert.equal(again.body.error, 'already_in_team');
     const member = await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77050000009' });
-    assert.equal(member.body.error, 'is_participant');
+    assert.equal(member.body.error, 'is_participant', JSON.stringify(member.body));
     const bad = await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '12345' });
     assert.equal(bad.status, 400);
   });
 
-  it('модератор команды работает с участниками, но не меняет настройки', async () => {
+  it('модератор работает со всем потоком, но не создаёт потоки и не трогает старших', async () => {
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/members`, helper.accessToken)).body.length, 1);
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}`, helper.accessToken)).body.myRole, 'moderator');
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/broadcasts`, helper.accessToken, { text: 'Привет' })).status, 200);
-    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { name: 'Чужой' })).status, 403);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/new-code`, helper.accessToken)).status, 403);
-    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, helper.accessToken, { norms: [] })).status, 403);
-    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken, { off: true })).status, 403);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/measurements`, helper.accessToken, { name: 'З', deadline: addDays(today, 7) })).status, 403);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/team`, helper.accessToken, { contact: '+77050000002' })).status, 403);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { stepsThreshold: 7000 })).status, 200);
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken, { off: true })).status, 200);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken)).status, 200);
+    assert.equal((await call('POST', '/v1/mod/streams', helper.accessToken, { name: 'Свой' })).status, 403);
+    assert.equal((await call('GET', '/v1/mod/trainers', helper.accessToken)).status, 403);
+    // модератор назначает модераторов, но не координаторов
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/team`, helper.accessToken, { name: 'Пётр', role: 'coordinator' })).status, 403);
+    const add = await call('POST', `/v1/mod/streams/${streamId}/team`, helper.accessToken, { name: 'Пётр' });
+    assert.equal(add.status, 200, JSON.stringify(add.body));
+    assert.match(add.body.loginCode, /^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
+    const petr = add.body.members.find((m: J) => m.name === 'Пётр');
+    // убрать равного или старшего нельзя
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${petr.userId}`, helper.accessToken)).status, 403);
     assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${owner.userId}`, helper.accessToken)).status, 403);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/team/${owner.userId}/login-code`, helper.accessToken)).status, 403);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${petr.userId}`, owner.accessToken)).status, 200);
   });
 
-  it('владельца убрать нельзя; модератор выходит сам и теряет доступ', async () => {
-    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${owner.userId}`, owner.accessToken)).body.error, 'owner');
+  it('координатор: назначен тренером, назначает и убирает модераторов только своего потока', async () => {
+    const r = await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77050000003', name: 'Ирина', role: 'coordinator' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const coord = await login('+77050000003');
+    assert.equal((await call('GET', `/v1/mod/streams/${streamId}/team`, coord.accessToken)).body.myRole, 'coordinator');
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/team/${helper.userId}/login-code`, coord.accessToken)).status, 200);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${owner.userId}`, coord.accessToken)).status, 403);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/team`, coord.accessToken, { name: 'Второй', role: 'coordinator' })).status, 403);
+    // чужой поток другого тренера ему не виден
+    const t2 = await login('+77050000004');
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [t2.userId]);
+    const other = await call('POST', '/v1/mod/streams', t2.accessToken, { name: 'Другой' });
+    assert.equal((await call('GET', `/v1/mod/streams/${other.body.id}/members`, coord.accessToken)).status, 404);
+    assert.equal((await call('GET', '/v1/mod/streams', coord.accessToken)).body.length, 1);
+    // а тренер видит все потоки
+    const all = await call('GET', '/v1/mod/streams', owner.accessToken);
+    assert.equal(all.body.length, 2);
+    assert.equal(all.body.find((x: J) => x.id === other.body.id).myRole, 'trainer');
+    assert.equal((await call('GET', `/v1/mod/streams/${other.body.id}/members`, owner.accessToken)).status, 200);
+    // координатора убирает тренер
+    const team = await call('GET', `/v1/mod/streams/${streamId}/team`, owner.accessToken);
+    assert.deepEqual(team.body.members.map((m: J) => m.role), ['trainer', 'coordinator', 'moderator']);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${coord.userId}`, owner.accessToken)).status, 200);
+  });
+
+  it('модератор выходит сам и теряет доступ', async () => {
     assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${helper.userId}`, helper.accessToken)).status, 200);
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/members`, helper.accessToken)).status, 404);
     assert.equal((await call('GET', '/v1/mod/streams', helper.accessToken)).body.length, 0);
   });
 
-  it('владелец убирает модератора', async () => {
-    await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77050000001' });
-    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/team/${helper.userId}`, owner.accessToken)).status, 200);
-    assert.equal((await call('GET', `/v1/mod/streams/${streamId}/team`, owner.accessToken)).body.members.length, 1);
+  it('тренеров назначает только владелец', async () => {
+    assert.equal((await call('GET', '/v1/mod/trainers', owner.accessToken)).status, 403);
+    const boss = await login('+77050000005');
+    await db.query(`update users set is_moderator = true, platform_role = 'owner' where id = $1`, [boss.userId]);
+    const r = await call('POST', '/v1/mod/trainers', boss.accessToken, { name: 'Новый тренер' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.match(r.body.loginCode, /^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
+    assert.ok(r.body.trainers.some((t: J) => t.userId === owner.userId && t.streams === 1));
+    const fresh = r.body.trainers.find((t: J) => t.name === 'Новый тренер');
+    const byPhone = await call('POST', '/v1/mod/trainers', boss.accessToken, { contact: '+77050000001' });
+    assert.equal(byPhone.status, 200);
+    assert.equal((await call('GET', '/v1/mod/streams', helper.accessToken)).body.length, 2);
+    assert.equal((await call('POST', '/v1/mod/trainers', boss.accessToken, { contact: '+77050000009' })).body.error, 'is_participant');
+    assert.equal((await call('POST', `/v1/mod/trainers/${fresh.userId}/login-code`, boss.accessToken)).status, 200);
+    assert.equal((await call('DELETE', `/v1/mod/trainers/${helper.userId}`, boss.accessToken)).status, 200);
+    assert.equal((await call('GET', '/v1/mod/streams', helper.accessToken)).body.length, 0);
+    // владелец видит все потоки и стоит выше тренера
+    assert.equal((await call('GET', '/v1/mod/streams', boss.accessToken)).body.length, 2);
+    assert.equal((await call('GET', `/v1/mod/streams/${streamId}/team`, boss.accessToken)).body.myRole, 'owner');
   });
 });
 
@@ -126,7 +177,7 @@ describe('Нормы потока', () => {
 
   it('подготовка', async () => {
     owner = await login('+77060000000');
-    await db.query(`update users set is_moderator = true where id = $1`, [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Поток', requireApproval: false });
     streamId = s.body.id;
     anna = await login('+77060000001');

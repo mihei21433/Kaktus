@@ -132,7 +132,7 @@ describe('Распознавание через API', { skip: hasOcr ? false : '
       push: { notifyUser: async () => {} },
     });
     const mod = await login('+77080000000');
-    await db.query('update users set is_moderator = true where phone = $1', ['+77080000000']);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where phone = $1`, ['+77080000000']);
     const s = await call('POST', '/v1/mod/streams', mod.accessToken, { name: 'Поток', requireApproval: false });
     anna = await login('+77080000001');
     await call('POST', '/v1/me/consent', anna.accessToken, { version: 'v1' });

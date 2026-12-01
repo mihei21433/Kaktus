@@ -60,7 +60,7 @@ describe('Вход по кодам', () => {
 
   it('подготовка: поток без подтверждения', async () => {
     owner = await login('+77090000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Весна', requireApproval: false });
     streamId = s.body.id;
     streamCode = s.body.code;
@@ -159,7 +159,7 @@ describe('Регистрация: имя, фамилия, телефон, сво
   let owner: { accessToken: string; userId: string };
   before(async () => {
     owner = await login('+77091000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     code = (await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Осень', requireApproval: false })).body.code;
   });
 
@@ -197,7 +197,7 @@ describe('Регистрация: имя, фамилия, телефон, сво
 describe('Аккаунт: имя, фамилия, телефон, фото', () => {
   it('участник и модератор меняют данные; фото видно модератору; удаление фото', async () => {
     const owner = await login('+77092000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const code = (await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Зима', requireApproval: false })).body.code;
     const r = await call('POST', '/v1/auth/join', undefined, { streamCode: code, firstName: 'Анна', lastName: 'Смирнова', phone: '87073330000', consentVersion: 'v1' });
     const t = r.body.accessToken;
@@ -252,7 +252,7 @@ describe('Аккаунт: имя, фамилия, телефон, фото', () 
 describe('Модератору — пуш о новых участниках; участнику — контакт модератора', () => {
   it('заявка и мгновенное вступление присылают пуш команде; контакт владельца виден участнику', async () => {
     const owner = await login('+77093000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     await call('PUT', '/v1/me/account', owner.accessToken, { firstName: 'Марина', lastName: 'Ковалёва', phone: '87015550101' });
     const s1 = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Весна-2', requireApproval: true });
     const s2 = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Лето-2', requireApproval: false });
@@ -283,7 +283,7 @@ describe('Модератору — пуш о новых участниках; у
 describe('Документы: журнал согласий и обязательство модератора', () => {
   it('регистрация и повторное согласие попадают в журнал; модератор принимает обязательство', async () => {
     const owner = await login('+77094000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const code = (await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Док', requireApproval: false })).body.code;
     const r = await call('POST', '/v1/auth/join', undefined, { streamCode: code, firstName: 'Анна', lastName: 'Смирнова', phone: '87075550000', consentVersion: '2026-11-01' });
     assert.equal((await call('POST', '/v1/me/consent', r.body.accessToken, { version: '2026-12-01' })).status, 200);

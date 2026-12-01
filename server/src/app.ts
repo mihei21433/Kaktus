@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 
+import { requireModerator, streamRole } from './access.js';
 import { AuthService } from './auth.js';
 import type { Config } from './config.js';
 import type { Deps } from './context.js';
@@ -95,8 +96,12 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
   app.get('/v1/files/export/:token', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req, reply) => {
     const { token } = req.params as { token: string };
     const { streamId, userId } = await deps.auth.verifyExportToken(token);
-    const [access] = await db.query('select 1 from stream_moderators sm join users u on u.id = sm.user_id where sm.stream_id = $1 and sm.user_id = $2 and u.is_moderator', [streamId, userId]);
-    if (!access) throw new ApiError(403, 'forbidden', 'Нет доступа к потоку');
+    try {
+      await requireModerator(db, userId);
+      await streamRole(db, userId, streamId);
+    } catch {
+      throw new ApiError(403, 'forbidden', 'Нет доступа к потоку');
+    }
     const { buffer, fileName, membershipIds } = await buildStreamWorkbook(db, streamId);
     for (const m of membershipIds) await db.query(`insert into access_log (moderator_id, membership_id, kind) values ($1, $2, 'export')`, [userId, m]);
     return reply
