@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs';
 import { buildAnalyses, preloadAnalyses } from './analyses/service.js';
 import type { Sex } from './analyses/catalog.js';
 import type { Queryable } from './db/index.js';
+import { stepsSourceLabel } from './steps-source.js';
 import { STREAM_SELECT, type StreamRow } from './streams.js';
 
 const HEADER_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F5EC' } };
@@ -106,12 +107,14 @@ export async function buildStreamWorkbook(q: Queryable, streamId: string): Promi
     { header: 'Дата', key: 'date', width: 12 },
     { header: 'Шаги', key: 'count', width: 10 },
     { header: 'Ниже порога', key: 'below', width: 12 },
+    { header: 'Источник', key: 'source', width: 18 },
   ]);
-  const steps = await q.query<{ membership_id: string; date: string; count: number }>(
-    'select membership_id, date::text as date, count from steps where membership_id = any($1::uuid[]) order by membership_id, date',
+  const steps = await q.query<{ membership_id: string; date: string; count: number; source: string; origin: string | null }>(
+    'select membership_id, date::text as date, count, source, origin from steps where membership_id = any($1::uuid[]) order by membership_id, date',
     [ids],
   );
-  for (const r of steps) wsS.addRow({ name: nameOf.get(r.membership_id), date: r.date, count: r.count, below: r.count < s.steps_threshold ? 'да' : '' });
+  for (const r of steps)
+    wsS.addRow({ name: nameOf.get(r.membership_id), date: r.date, count: r.count, below: r.count < s.steps_threshold ? 'да' : '', source: stepsSourceLabel(r.source, r.origin) });
 
   /* Физнормативы */
   const norms = (s.norms as { id: string; name: string; unit: string; norm: number }[]) ?? [];

@@ -2,9 +2,11 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
+import { PhoneStepsCard } from '@/components/phone-steps';
 import { errorText, recognizeSteps } from '@/data/analyses';
 import { useApp } from '@/data/store';
 import { formatNumber, todayKey } from '@/lib/date';
+import { PHONE_STEPS_SUPPORTED } from '@/lib/health-steps';
 import { Button, Caption, Card, Chip, Header, LinkButton, ProgressBar, Screen, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -35,7 +37,9 @@ export default function StepsScreen() {
       setReading(false);
     }
   };
-  const n = Number(value) || 0;
+  // Android: шаги только из телефона (Health Connect), ручного ввода нет
+  const auto = PHONE_STEPS_SUPPORTED && !state.demo;
+  const n = auto ? (saved ?? 0) : Number(value) || 0;
   const threshold = stream.stepsThreshold;
 
   if (!stream.modules.steps) {
@@ -54,42 +58,47 @@ export default function StepsScreen() {
     <Screen
       header={<Header title="Шаги за сегодня" onBack={() => router.back()} />}
       footer={
-        <Button
-          title={saved ? 'Обновить вручную' : 'Отправить шаги'}
-          disabled={!n || n === saved}
-          onPress={() => actions.setSteps(n)}
-        />
+        auto ? undefined : <Button title={saved ? 'Обновить вручную' : 'Отправить шаги'} disabled={!n || n === saved} onPress={() => actions.setSteps(n)} />
       }>
       <Small color={colors.green}>● Норматив цели «Здоровье»</Small>
-      {saved ? (
+      {auto ? <PhoneStepsCard /> : null}
+      {!auto && saved ? (
         <Card>
           <Text style={font.title}>Сегодня отправлено: {formatNumber(saved)} шагов</Text>
-          <Small style={{ fontSize: 12 }}>вручную</Small>
+          <Small style={{ fontSize: 12 }}>{state.stepsSource?.[today] || 'вручную'}</Small>
         </Card>
       ) : null}
-      <Caption>Количество шагов</Caption>
-      <View style={[ui.row, { backgroundColor: colors.input, borderRadius: 12, borderWidth: 1, borderColor: colors.green, paddingHorizontal: 14 }]}>
-        <TextInput
-          value={value}
-          onChangeText={(v) => setValue(v.replace(/\D/g, '').slice(0, 6))}
-          keyboardType="number-pad"
-          placeholder="0"
-          placeholderTextColor={colors.textMuted}
-          style={{ flex: 1, color: colors.text, fontSize: 26, fontWeight: '700', paddingVertical: 12 }}
-        />
-        <Small>шагов</Small>
-      </View>
-      {!state.demo ? (
-        <Button title={reading ? 'Читаем скриншот…' : 'Распознать со скриншота'} variant="secondary" small disabled={reading} onPress={fromScreenshot} />
-      ) : null}
-      {recognized ? <Small style={{ fontSize: 12 }} color={colors.green}>{recognized}</Small> : null}
-      <View style={ui.row}>
-        {PRESETS.map((p) => (
-          <View key={p} style={{ flex: 1 }}>
-            <Chip label={formatNumber(p)} selected={n === p} onPress={() => setValue(String(p))} />
+      {!auto ? (
+        <>
+          <Caption>Количество шагов</Caption>
+          <View style={[ui.row, { backgroundColor: colors.input, borderRadius: 12, borderWidth: 1, borderColor: colors.green, paddingHorizontal: 14 }]}>
+            <TextInput
+              value={value}
+              onChangeText={(v) => setValue(v.replace(/\D/g, '').slice(0, 6))}
+              keyboardType="number-pad"
+              placeholder="0"
+              placeholderTextColor={colors.textMuted}
+              style={{ flex: 1, color: colors.text, fontSize: 26, fontWeight: '700', paddingVertical: 12 }}
+            />
+            <Small>шагов</Small>
           </View>
-        ))}
-      </View>
+          {!state.demo ? (
+            <Button title={reading ? 'Читаем скриншот…' : 'Распознать со скриншота'} variant="secondary" small disabled={reading} onPress={fromScreenshot} />
+          ) : null}
+          {recognized ? (
+            <Small style={{ fontSize: 12 }} color={colors.green}>
+              {recognized}
+            </Small>
+          ) : null}
+          <View style={ui.row}>
+            {PRESETS.map((p) => (
+              <View key={p} style={{ flex: 1 }}>
+                <Chip label={formatNumber(p)} selected={n === p} onPress={() => setValue(String(p))} />
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
       <Card style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Small>Порог на день</Small>
@@ -130,7 +139,16 @@ export default function StepsScreen() {
                 keyboardType="number-pad"
                 placeholder={cur !== undefined ? 'Исправить' : 'Сколько сегодня'}
                 placeholderTextColor={colors.textMuted}
-                style={{ flex: 1, color: colors.text, backgroundColor: colors.input, borderRadius: 10, paddingHorizontal: 12, height: 40, borderWidth: 1, borderColor: colors.border }}
+                style={{
+                  flex: 1,
+                  color: colors.text,
+                  backgroundColor: colors.input,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  height: 40,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
               />
               <LinkButton
                 title="Сохранить"

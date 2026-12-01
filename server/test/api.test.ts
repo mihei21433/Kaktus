@@ -9,7 +9,8 @@ import { after, before, describe, it } from 'node:test';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { Db, migrate, openDb } from '../src/db/index.js';
-import { todayIn } from '../src/lib/time.js';
+import { addDays, todayIn } from '../src/lib/time.js';
+import { stepsSourceLabel } from '../src/steps-source.js';
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -180,6 +181,16 @@ describe('Кактус API', () => {
 
     assert.equal((await call('PUT', `/v1/me/statements/${today}`, t, { text: 'Сегодня спокойна и собрана' })).status, 200);
     assert.equal((await call('PUT', `/v1/me/steps/${today}`, t, { count: 10100 })).status, 200);
+    // шаги из телефона (Health Connect) досылаются за неделю и помнят источник; вручную — только сегодня и вчера
+    const fiveDaysAgo = addDays(today, -5);
+    assert.equal((await call('PUT', `/v1/me/steps/${fiveDaysAgo}`, t, { count: 7000 })).status, 400);
+    assert.equal((await call('PUT', `/v1/me/steps/${fiveDaysAgo}`, t, { count: 7000, source: 'health_connect', origin: 'com.sec.android.app.shealth' })).status, 200);
+    assert.equal((await call('PUT', `/v1/me/steps/${addDays(today, -8)}`, t, { count: 7000, source: 'health_connect' })).status, 400);
+    assert.equal((await call('PUT', `/v1/me/steps/${fiveDaysAgo}`, t, { count: 7000, source: 'health_connect', origin: 'bad origin!' })).status, 400);
+    const [src] = await db.query<{ source: string; origin: string }>(`select source, origin from steps where date = $1`, [fiveDaysAgo]);
+    assert.deepEqual(src, { source: 'health_connect', origin: 'com.sec.android.app.shealth' });
+    assert.equal(stepsSourceLabel(src.source, src.origin), 'Samsung Health');
+    assert.equal(stepsSourceLabel('manual', null), 'вручную');
     assert.equal((await call('PUT', `/v1/me/fitness/${today}/plank`, t, { value: 75 })).status, 200);
     assert.equal((await call('PUT', `/v1/me/fitness/${today}/unknown`, t, { value: 1 })).status, 404);
 

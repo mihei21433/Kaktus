@@ -9,6 +9,8 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { AppState as RNAppState } from 'react-native';
 
 import { todayKey } from '@/lib/date';
+import { phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
+import { enableStepsBackground } from '@/lib/steps-background';
 import * as api from './api';
 import * as outbox from './outbox';
 import { configureForegroundNotifications, registerForPush } from './push';
@@ -260,6 +262,26 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
       },
 
       /* --- Шаги и нормативы --- */
+      /** Шаги из телефона (Health Connect): за сегодня и 6 прошлых дней, только изменившиеся. */
+      async syncPhoneSteps(): Promise<boolean> {
+        if (!online() || !(await phoneStepsWanted())) return false;
+        void enableStepsBackground();
+        const s0 = get();
+        if (s0.membership.status !== 'approved' || !s0.membership.stream?.modules.steps) return false;
+        let days: Awaited<ReturnType<typeof readPhoneSteps>>;
+        try {
+          const since = [s0.membership.stream.startDate, s0.membership.requestedAt?.slice(0, 10) ?? ''].sort()[1];
+          days = await readPhoneSteps(syncDates(todayKey(), since));
+        } catch {
+          return false; // разрешение отозвали или Health Connect недоступен — экран «Шаги» подскажет
+        }
+        for (const [date, d] of Object.entries(days)) {
+          if (!d.count || get().steps[date] === d.count) continue;
+          setState((s) => ({ ...s, steps: { ...s.steps, [date]: d.count }, stepsSource: { ...s.stepsSource, [date]: 'телефон' } }));
+          sync('PUT', `/v1/me/steps/${date}`, { count: d.count, source: 'health_connect', origin: d.origin ?? undefined }, `PUT /v1/me/steps/${date}`);
+        }
+        return true;
+      },
       setSteps(count: number) {
         const date = todayKey();
         setState((s) => ({ ...s, steps: { ...s.steps, [date]: count } }));
@@ -354,7 +376,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const session = await api.initSession();
       setLoggedIn(!!session);
       setHydrated(true);
-      if (session && !ref.current.demo) await actions.refresh();
+      if (session && !ref.current.demo) {
+        await actions.refresh();
+        void actions.syncPhoneSteps();
+      }
     })();
   }, [actions, setState]);
 
@@ -374,7 +399,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Возврат в приложение — подтягиваем изменения (одобрение заявки, задачи от модератора)
   useEffect(() => {
     const sub = RNAppState.addEventListener('change', (st) => {
-      if (st === 'active' && api.hasSession() && !ref.current.demo) void actions.refresh();
+      if (st === 'active' && api.hasSession() && !ref.current.demo) void actions.syncPhoneSteps().finally(() => actions.refresh());
     });
     return () => sub.remove();
   }, [actions]);

@@ -13,6 +13,7 @@ import { parse, zText } from '../lib/validate.js';
 import { buildAnalyses, shortSummary } from '../analyses/service.js';
 import { currentMembership, loadStream } from '../membership.js';
 import { seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
+import { stepsSourceLabel } from '../steps-source.js';
 
 const num = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
 
@@ -70,6 +71,8 @@ export async function buildState(q: Queryable, userId: string) {
     tasks: [] as unknown[],
     statements: {} as Record<string, unknown>,
     steps: {} as Record<string, number>,
+    /** Откуда шаги за день: «Samsung Health», «скриншот», «вручную» */
+    stepsSource: {} as Record<string, string>,
     fitness: {} as Record<string, Record<string, number>>,
     analyses: null as ReturnType<typeof shortSummary> | null,
     reminders: (stream?.reminders as { enabled: boolean; morning: string; evening: string } | undefined) ?? { enabled: true, morning: '09:00', evening: '21:00' },
@@ -144,8 +147,12 @@ export async function buildState(q: Queryable, userId: string) {
   )) {
     state.statements[s.date] = { text: s.text, kind: s.kind, sentAt: s.sent_at, durationSec: s.duration_sec ?? undefined };
   }
-  for (const s of await q.query<{ date: string; count: number }>('select date::text as date, count from steps where membership_id = $1', [mid])) {
+  for (const s of await q.query<{ date: string; count: number; source: string; origin: string | null }>(
+    'select date::text as date, count, source, origin from steps where membership_id = $1',
+    [mid],
+  )) {
     state.steps[s.date] = s.count;
+    state.stepsSource[s.date] = stepsSourceLabel(s.source, s.origin) ?? '';
   }
   for (const f of await q.query<{ date: string; norm_id: string; value: unknown }>(
     'select date::text as date, norm_id, value from fitness where membership_id = $1',

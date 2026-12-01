@@ -169,13 +169,21 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
   /* --- Шаги и нормативы --- */
   app.put('/me/steps/:date', async (req) => {
     const { date } = parse(z.object({ date: zDate }), req.params);
-    const b = parse(z.object({ count: z.number().int().min(0).max(200_000) }), req.body);
+    const b = parse(
+      z.object({
+        count: z.number().int().min(0).max(200_000),
+        source: z.enum(['manual', 'screenshot', 'health_connect']).default('manual'),
+        origin: z.string().regex(/^[a-zA-Z0-9._-]{1,120}$/).optional(),
+      }),
+      req.body,
+    );
     const { membership, stream } = await requireMember(db, req.userId);
-    checkDate(date, stream.timezone, 1, 0);
+    // Шаги из телефона досылаются за неделю (приложение могли не открывать), вручную — только за сегодня и вчера
+    checkDate(date, stream.timezone, b.source === 'health_connect' ? 7 : 1, 0);
     await db.query(
-      `insert into steps (membership_id, date, count) values ($1, $2, $3)
-       on conflict (membership_id, date) do update set count = excluded.count, updated_at = now()`,
-      [membership.id, date, b.count],
+      `insert into steps (membership_id, date, count, source, origin) values ($1, $2, $3, $4, $5)
+       on conflict (membership_id, date) do update set count = excluded.count, source = excluded.source, origin = excluded.origin, updated_at = now()`,
+      [membership.id, date, b.count, b.source, b.source === 'health_connect' ? (b.origin ?? null) : null],
     );
     return { ok: true };
   });
