@@ -401,6 +401,45 @@ export function ConfirmDialog({
   );
 }
 
+/** Меню действий снизу экрана: список кнопок и «Закрыть». */
+export function ActionSheet({
+  visible,
+  title,
+  items,
+  onClose,
+}: {
+  visible: boolean;
+  title?: string;
+  items: { label: string; color?: string; onPress: () => void }[];
+  onClose: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={[styles.overlay, { justifyContent: 'flex-end', padding: space.md }]} onPress={onClose}>
+        <Pressable style={[styles.dialog, { padding: 0, overflow: 'hidden' }]} onPress={() => {}}>
+          {title ? <Small style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm }}>{title}</Small> : null}
+          {items.map((it, i) => (
+            <Pressable
+              key={it.label}
+              onPress={() => {
+                onClose();
+                it.onPress();
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                { paddingVertical: 14, paddingHorizontal: space.lg, borderTopWidth: i || title ? 1 : 0, borderTopColor: colors.border },
+                pressed && styles.pressed,
+              ]}>
+              <Text style={{ color: it.color ?? colors.text, fontSize: 16 }}>{it.label}</Text>
+            </Pressable>
+          ))}
+        </Pressable>
+        <Button title="Закрыть" variant="secondary" onPress={onClose} style={{ marginTop: space.sm }} />
+      </Pressable>
+    </Modal>
+  );
+}
+
 /* ---------- Пустые состояния, плитки ---------- */
 
 export function EmptyState({ title, text }: { title: string; text?: string }) {
