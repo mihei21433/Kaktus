@@ -4,7 +4,8 @@ import { Pressable, Text, View } from 'react-native';
 
 import { Avatar, LoadState } from '@/components/mod-ui';
 import { api } from '@/data/api';
-import { MemberRow, Overview, ROLE_LABEL, useQuery } from '@/data/mod';
+import { AttentionSummary } from '@/components/attention';
+import { Attention, MemberRow, Overview, ROLE_LABEL, useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
 import { plural } from '@/lib/date';
 import { Button, Caption, Card, Field, Header, Ionicons, RowLink, Screen, Small, Stat, Tag } from '@/ui';
@@ -12,6 +13,7 @@ import { colors, font } from '@/theme';
 
 export default function StreamsScreen() {
   const { data, error, loading, reload } = useQuery<Overview>('/v1/mod/overview');
+  const attention = useQuery<Attention>('/v1/mod/attention');
   const [search, setSearch] = useState('');
   const { state } = useApp();
   const staff = !!state.account?.platformRole;
@@ -36,6 +38,7 @@ export default function StreamsScreen() {
         </View>
       ) : null}
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
+      {data && !search.trim() ? <AttentionSummary data={attention.data} /> : null}
       {data && search.trim() ? <SearchResults overview={data} query={search.trim().toLowerCase()} /> : null}
       {data && !search.trim() ? (
         <>

@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { Avatar, LabelTag, LoadState } from '@/components/mod-ui';
-import { MemberLabel, MemberRow, useQuery } from '@/data/mod';
+import { AttentionSummary } from '@/components/attention';
+import { Attention, MemberLabel, MemberRow, useQuery } from '@/data/mod';
 import { Stream } from '@/data/types';
 import { formatNumber } from '@/lib/date';
 import { Button, Card, Chip, Header, Screen, Small, ui } from '@/ui';
@@ -23,6 +24,7 @@ export default function StreamMembersScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const stream = useQuery<Stream>(`/v1/mod/streams/${id}`);
   const { data, error, loading, reload } = useQuery<MemberRow[]>(`/v1/mod/streams/${id}/members`);
+  const attention = useQuery<Attention>(`/v1/mod/attention?streamId=${id}`);
   const [filter, setFilter] = useState<Filter>('all');
 
   const list = (data ?? []).filter((m) => filter === 'all' || m.label === filter);
@@ -42,6 +44,7 @@ export default function StreamMembersScreen() {
           />
         </View>
       }>
+      <AttentionSummary data={attention.data} streamId={id} />
       <View style={ui.wrap}>
         {FILTERS.map((f) => (
           <Chip key={f.value} label={`${f.label} · ${count(f.value)}`} color={colors.text} selected={filter === f.value} onPress={() => setFilter(f.value)} />
