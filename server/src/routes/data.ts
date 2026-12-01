@@ -87,7 +87,7 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     const b = parse(z.object({ text: zText(2000).min(1) }), req.body);
     const { membership, stream } = await requireMember(db, req.userId);
     if (!stream.modules || !(stream.modules as { statements?: boolean }).statements) throw forbidden('Раздел выключен модератором');
-    checkDate(date, stream.timezone, 0, 0);
+    checkDate(date, stream.timezone, 1, 0);
     const [old] = await db.query<{ audio_path: string | null }>('select audio_path from statements where membership_id = $1 and date = $2', [membership.id, date]);
     await db.query(
       `insert into statements (membership_id, date, text, kind) values ($1, $2, $3, 'text')
@@ -111,7 +111,7 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     if (!ext) throw new ApiError(415, 'bad_audio', 'Неподдерживаемый формат записи');
     const { membership, stream } = await requireMember(db, req.userId);
     if (!(stream.modules as { statements?: boolean }).statements) throw forbidden('Раздел выключен модератором');
-    checkDate(date, stream.timezone, 0, 0);
+    checkDate(date, stream.timezone, 1, 0);
     let saved: { rel: string; bytes: number };
     try {
       saved = await files.saveVoiceStream(membership.id, date, ext, req.body as Readable, cfg.voiceMaxBytes);
@@ -157,7 +157,7 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
   app.delete('/me/statements/:date', async (req) => {
     const { date } = parse(z.object({ date: zDate }), req.params);
     const { membership, stream } = await requireMember(db, req.userId);
-    checkDate(date, stream.timezone, 0, 0);
+    checkDate(date, stream.timezone, 1, 0);
     const [s] = await db.query<{ audio_path: string | null }>(
       'delete from statements where membership_id = $1 and date = $2 returning audio_path',
       [membership.id, date],
