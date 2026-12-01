@@ -37,6 +37,8 @@ export type Stream = {
   /** Разделы, включённые модератором */
   modules: { statements: boolean; steps: boolean; analyses: boolean; goals: boolean; ai: boolean; rating?: boolean };
   reminders?: Reminders;
+  /** Поток в архиве (завершён) */
+  archived?: boolean;
 };
 
 export type MembershipStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'blocked';
@@ -122,7 +124,7 @@ export type Statement = {
   localUri?: string;
 };
 
-export type Account = { phone: string | null; email: string | null; isModerator: boolean; loginCodeSetAt?: string | null; modTermsVersion?: string | null; platformRole?: 'owner' | 'trainer' | null; digest?: { enabled: boolean; time: string } };
+export type Account = { id?: string; phone: string | null; email: string | null; isModerator: boolean; loginCodeSetAt?: string | null; modTermsVersion?: string | null; platformRole?: 'owner' | 'trainer' | null; digest?: { enabled: boolean; time: string } };
 
 export type AppState = {
   /** Демо-режим: всё хранится только на телефоне, сервер не используется. */

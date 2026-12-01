@@ -42,6 +42,7 @@ export default function StreamsScreen() {
       {data && !search.trim() && (staff || data.streams.length > 1) ? (
         <Card style={{ paddingVertical: 0 }}>
           <RowLink title="Сводка по потокам" subtitle="заявки, кому написать, задачи, анализы, работа команды" onPress={() => router.push('/mod/summary')} />
+          {staff ? <RowLink title="Архив потоков" subtitle="завершённые потоки" onPress={() => router.push('/mod/archive')} /> : null}
         </Card>
       ) : null}
       {data && search.trim() ? <SearchResults overview={data} query={search.trim().toLowerCase()} /> : null}

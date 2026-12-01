@@ -89,12 +89,13 @@ export type StreamRow = {
   moderator: string;
   moderator_phone: string | null;
   moderator_avatar: string | null;
+  archived_at: Date | null;
 };
 
 export const STREAM_SELECT = `
   select s.id, s.name, s.code, s.timezone, s.start_date::text as start_date, s.duration_days, s.goal_deadline,
          s.steps_threshold, s.require_approval, s.modules, s.norms, s.reminders, s.target_index, s.indicator_norms, s.horizons, s.allow_custom_goals, coalesce(nullif(u.name, ''), 'Модератор') as moderator,
-         u.contact_phone as moderator_phone, u.avatar_path as moderator_avatar
+         u.contact_phone as moderator_phone, u.avatar_path as moderator_avatar, s.archived_at
   from streams s join users u on u.id = s.owner_id`;
 
 /** Поток в формате мобильного приложения (тип Stream). */
@@ -117,6 +118,7 @@ export function streamView(s: StreamRow) {
     targetIndex: s.target_index,
     horizons: s.horizons,
     allowCustomGoals: s.allow_custom_goals,
+    archived: !!s.archived_at,
   };
 }
 

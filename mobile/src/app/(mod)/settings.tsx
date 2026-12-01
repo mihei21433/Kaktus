@@ -53,6 +53,9 @@ export default function ModSettingsScreen() {
         <RowLink title="Документы" subtitle="соглашение, политика, обязательство модератора" onPress={() => router.push('/consent-settings')} />
         <AppVersionRow />
       </Card>
+      <Card style={{ paddingVertical: 0 }}>
+        <RowLink title="Сменить аккаунт" subtitle="модератор и участник на одном телефоне" onPress={() => router.push('/accounts')} />
+      </Card>
       <RowLink title="Выйти из аккаунта" color={colors.red} onPress={() => setLogout(true)} />
       <ConfirmDialog
         visible={logout}

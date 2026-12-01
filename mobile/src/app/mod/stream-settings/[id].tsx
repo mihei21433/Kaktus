@@ -6,6 +6,7 @@ import { Share, Text, TextInput, View } from 'react-native';
 import { FitnessNormsCard } from '@/components/fitness-norms';
 import { LoadState } from '@/components/mod-ui';
 import { TeamCard } from '@/components/stream-team';
+import { StreamLifecycleCard } from '@/components/stream-lifecycle';
 import { TemplateCard } from '@/components/stream-template';
 import { api, ApiError } from '@/data/api';
 import { ROLE_LABEL, StreamRole, useQuery } from '@/data/mod';
@@ -172,6 +173,9 @@ export default function StreamSettingsScreen() {
 
               <Caption>Шаблон</Caption>
               <TemplateCard streamId={id} streamName={data.name} onApplied={reload} />
+
+              <Caption>Поток</Caption>
+              <StreamLifecycleCard streamId={id} name={data.name} archived={!!data.archived} onChanged={reload} />
 
           <ConfirmDialog
             visible={!!turningOff}

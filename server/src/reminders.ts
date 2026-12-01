@@ -45,7 +45,7 @@ export async function runReminders(db: Db, push: Push, now = new Date()): Promis
   let sent = 0;
   const streams = await db.query<StreamRow>(
     `select id, timezone, start_date::text as start_date, duration_days, modules, reminders
-     from streams where coalesce((reminders->>'enabled')::boolean, true)`,
+     from streams where archived_at is null and coalesce((reminders->>'enabled')::boolean, true)`,
   );
   for (const s of streams) {
     const { date, minutes } = localClock(s.timezone, now);

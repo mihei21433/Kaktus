@@ -38,7 +38,7 @@ export async function runDigest(db: Db, push: Push, now = new Date()): Promise<n
   if (!due.length) return 0;
 
   // Идущие потоки; внимание по каждому считаем один раз на весь проход
-  const streams = (await db.query<StreamRow>(`${STREAM_SELECT} order by s.created_at`)).filter(
+  const streams = (await db.query<StreamRow>(`${STREAM_SELECT} where s.archived_at is null order by s.created_at`)).filter(
     (s) => date >= s.start_date && date <= addDays(s.start_date, s.duration_days - 1),
   );
   const cache = new Map<string, AttentionItem[]>();
