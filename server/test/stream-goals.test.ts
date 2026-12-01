@@ -170,3 +170,35 @@ describe('Сводная таблица индекса здоровья', () => 
     assert.equal((await call('GET', `/v1/mod/streams/${s.body.id}/health`, stranger.accessToken)).status, 404);
   });
 });
+
+describe('Выгрузка потока в Excel', () => {
+  it('ссылка на 10 минут, файл с листами, запись в журналы, чужой поток недоступен', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const owner = await login('+77097000000');
+    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Экспорт «Весна»', requireApproval: false });
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date());
+    const u = await call('POST', '/v1/auth/join', undefined, { streamCode: s.body.code, firstName: 'Анна', lastName: 'Смирнова', phone: '87077770000', consentVersion: 'v1' });
+    await call('PUT', `/v1/me/steps/${today}`, u.body.accessToken, { count: 8000 });
+    await call('PUT', `/v1/me/statements/${today}`, u.body.accessToken, { text: 'Сегодня бегаю 3 км' });
+
+    const link = await call('POST', `/v1/mod/streams/${s.body.id}/export-link`, owner.accessToken);
+    assert.match(link.body.url, /^\/v1\/files\/export\//);
+    const file = await app.inject({ method: 'GET', url: link.body.url });
+    assert.equal(file.statusCode, 200, file.body);
+    assert.match(String(file.headers['content-type']), /spreadsheetml/);
+    assert.match(decodeURIComponent(String(file.headers['content-disposition'])), /Кактус — Экспорт Весна — \d{4}-\d\d-\d\d\.xlsx/);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file.rawPayload as unknown as ArrayBuffer);
+    assert.deepEqual(wb.worksheets.map((w) => w.name), ['Участники', 'Задачи', 'Шаги', 'Физнормативы', 'Заявления', 'Анализы', 'Индекс здоровья']);
+    assert.equal(wb.getWorksheet('Участники')!.getRow(2).getCell(1).value, 'Анна Смирнова');
+    assert.equal(wb.getWorksheet('Участники')!.getRow(2).getCell(2).value, '+77077770000');
+    assert.equal(wb.getWorksheet('Шаги')!.getRow(2).getCell(3).value, 8000);
+    assert.equal(wb.getWorksheet('Заявления')!.getRow(2).getCell(3).value, 'Сегодня бегаю 3 км');
+    assert.equal((await call('GET', '/v1/me/access-log', u.body.accessToken)).body[0].kind, 'export');
+
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/files/export/плохой' })).statusCode, 403);
+    // участник (не модератор) выгрузку получить не может
+    assert.equal((await call('POST', `/v1/mod/streams/${s.body.id}/export-link`, u.body.accessToken)).status, 403);
+  });
+});

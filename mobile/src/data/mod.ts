@@ -2,7 +2,9 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
-import { api, ApiError } from './api';
+import { Linking, Platform } from 'react-native';
+
+import { api, API_URL, ApiError } from './api';
 import { Stream, StreamHorizon } from './types';
 
 export type MemberLabel = 'new' | 'on_plan' | 'behind' | 'no_reports';
@@ -105,6 +107,14 @@ export function normsLabel(n: Norms): string {
 }
 
 export type Broadcast = { id: string; text: string; recipients: number; createdAt: string };
+
+/** Выгрузка потока в Excel: сервер даёт ссылку на 10 минут, файл открывается в браузере телефона. */
+export async function exportStream(streamId: string) {
+  const { url } = await api<{ url: string }>('POST', `/v1/mod/streams/${streamId}/export-link`);
+  // в браузере — переход по ссылке: файл скачивается, страница остаётся (всплывающее окно Safari бы заблокировал)
+  if (Platform.OS === 'web') window.location.assign(API_URL + url);
+  else await Linking.openURL(API_URL + url);
+}
 
 /** Загружает данные при каждом показе экрана; reload — для ручного обновления после действий. */
 export function useQuery<T>(path: string | null) {

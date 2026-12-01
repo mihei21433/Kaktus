@@ -17,6 +17,7 @@ import { dataRoutes } from './routes/data.js';
 import { meRoutes } from './routes/me.js';
 import { moderatorRoutes } from './routes/moderator.js';
 import { streamConfigRoutes } from './routes/stream-config.js';
+import { buildStreamWorkbook } from './export.js';
 
 export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; messenger?: Messenger; push?: Push } = {}) {
   const app = Fastify({
@@ -88,6 +89,21 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
       .header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(b.file_name)}`)
       .header('Cache-Control', 'private, max-age=600')
       .send(f.stream);
+  });
+
+  // Выгрузка потока в Excel по ссылке на 10 минут. Доступ к потоку проверяется заново; выгрузка — в журналах участников
+  app.get('/v1/files/export/:token', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    const { token } = req.params as { token: string };
+    const { streamId, userId } = await deps.auth.verifyExportToken(token);
+    const [access] = await db.query('select 1 from stream_moderators sm join users u on u.id = sm.user_id where sm.stream_id = $1 and sm.user_id = $2 and u.is_moderator', [streamId, userId]);
+    if (!access) throw new ApiError(403, 'forbidden', 'Нет доступа к потоку');
+    const { buffer, fileName, membershipIds } = await buildStreamWorkbook(db, streamId);
+    for (const m of membershipIds) await db.query(`insert into access_log (moderator_id, membership_id, kind) values ($1, $2, 'export')`, [userId, m]);
+    return reply
+      .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="kaktus.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`)
+      .header('Cache-Control', 'private, no-store')
+      .send(buffer);
   });
 
   // Фото профиля: ссылку знают только те, кому её отдал сервер (участник, его модераторы, команда)

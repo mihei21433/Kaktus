@@ -431,4 +431,13 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth, pu
     for (const u of users) await push.notifyUser(u.user_id, 'Пора сдать анализы', `Открыт замер «${cur.name}» — внесите результаты до ${dd}.${mm}`, { type: 'analyses' });
     return { sent: users.length };
   });
+
+  /* ---------- Выгрузка потока в Excel ---------- */
+
+  /** Ссылка на 10 минут: файл открывается в браузере телефона без заголовка авторизации. */
+  app.post('/mod/streams/:id/export-link', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireModeratorOf(req.userId, id);
+    return { url: `/v1/files/export/${await auth.exportToken(id, req.userId)}` };
+  });
 }

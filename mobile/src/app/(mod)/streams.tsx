@@ -29,6 +29,7 @@ export default function StreamsScreen() {
                 : router.push('/mod/health')
             }
           />
+          <Button title="Экспорт" variant="secondary" small style={{ flex: 1 }} onPress={() => router.push({ pathname: '/mod/health', params: { mode: 'export' } })} />
         </View>
       ) : null}
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}

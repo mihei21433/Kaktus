@@ -113,6 +113,20 @@ export class AuthService {
     return new SignJWT({ b: blankId }).setProtectedHeader({ alg: 'HS256' }).setAudience('blank').setExpirationTime('10m').sign(this.key);
   }
 
+  /** Ссылка на выгрузку потока в Excel: 10 минут, только для этого модератора и потока. */
+  async exportToken(streamId: string, userId: string): Promise<string> {
+    return new SignJWT({ s: streamId, u: userId }).setProtectedHeader({ alg: 'HS256' }).setAudience('export').setExpirationTime('10m').sign(this.key);
+  }
+
+  async verifyExportToken(token: string): Promise<{ streamId: string; userId: string }> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'], audience: 'export' });
+      return { streamId: String(payload.s), userId: String(payload.u) };
+    } catch {
+      throw new ApiError(403, 'link_expired', 'Ссылка на выгрузку устарела — нажмите «Экспорт» ещё раз');
+    }
+  }
+
   async verifyBlankToken(token: string): Promise<string> {
     try {
       const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'], audience: 'blank' });
