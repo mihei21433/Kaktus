@@ -121,6 +121,13 @@ export default function StreamSettingsScreen() {
               onPress={() => router.push({ pathname: '/mod/horizons/[id]', params: { id } })}
             />
           </Card>
+          <Card style={{ paddingVertical: 0 }}>
+            <RowLink
+              title="Глобальные цели"
+              subtitle="цели всех участников, своя цель, обязательность"
+              onPress={() => router.push({ pathname: '/mod/goals/[id]', params: { id } })}
+            />
+          </Card>
           <Card style={{ gap: 14 }}>
             {MODULES.map((m) => (
               <View key={m.key} style={[ui.row, { justifyContent: 'space-between' }]}>

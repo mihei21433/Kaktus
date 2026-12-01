@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { TaskRow } from '@/components/task-row';
 import { goalProgress, tasksForDate, useApp } from '@/data/store';
-import { streamHorizons } from '@/data/types';
+import { streamHorizons, visibleGoals } from '@/data/types';
 import { diffDays, formatDayMonth, formatNumber, formatTime, todayKey } from '@/lib/date';
 import { Caption, Card, Ionicons, LinkButton, ProgressBar, Screen, Small, Stat } from '@/ui';
 import { colors, font } from '@/theme';
@@ -19,7 +19,7 @@ export default function TodayScreen() {
   const statement = state.statements[today];
   const steps = state.steps[today];
 
-  const mainGoal = state.goals[0];
+  const mainGoal = visibleGoals(state.goals)[0];
   const weekOn = streamHorizons(stream).some((h) => h.id === 'week' && h.enabled);
   const weekly = weekOn ? state.interim.find((i) => i.goalId === mainGoal?.id && i.horizon === 'week') : undefined;
 

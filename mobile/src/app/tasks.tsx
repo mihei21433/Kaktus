@@ -7,6 +7,7 @@ import { tasksForDate, useApp } from '@/data/store';
 import { todayKey } from '@/lib/date';
 import { Chip, Header, Screen, Small, ui } from '@/ui';
 import { colors } from '@/theme';
+import { visibleGoals } from '@/data/types';
 
 /** «Задачи внутри целей» — задачи на сегодня, сгруппированные по целям. */
 export default function TasksScreen() {
@@ -22,7 +23,7 @@ export default function TasksScreen() {
       header={<Header title="Задачи внутри целей" onBack={() => router.back()} rightIcon="add" onRight={() => router.push('/task-new')} />}>
       <View style={ui.wrap}>
         <Chip label={`Все цели · ${tasks.length}`} selected={!filter} color={colors.text} onPress={() => setFilter(null)} />
-        {state.goals.map((g) => (
+        {visibleGoals(state.goals).map((g) => (
           <Chip key={g.id} label={`${g.title} ${countFor(g.id)}`} color={g.color} selected={filter === g.id} onPress={() => setFilter(g.id)} />
         ))}
       </View>

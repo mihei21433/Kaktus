@@ -8,6 +8,7 @@ import { requireModerator, requireOwner, requireStreamAccess } from '../access.j
 import type { Deps } from '../context.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse, zId, zText } from '../lib/validate.js';
+import { syncStreamGoal } from '../streams.js';
 import { applySettings, type Horizon, snapshot, templateOf } from '../templates.js';
 
 const MAX_CUSTOM = 8;
@@ -110,5 +111,81 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
     if (!t) throw notFound('Шаблона ещё нет — сначала сохраните его в потоке-образце');
     await db.tx((q) => applySettings(q, id, t.settings));
     return { ok: true };
+  });
+
+  /* ---------- Глобальные цели потока ---------- */
+
+  const zColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'цвет вида #4FC879');
+
+  async function goalsView(streamId: string) {
+    const [s] = await db.query<{ allow_custom_goals: boolean }>('select allow_custom_goals from streams where id = $1', [streamId]);
+    const [{ total }] = await db.query<{ total: number }>(`select count(*)::int as total from memberships where stream_id = $1 and status = 'approved'`, [streamId]);
+    const goals = await db.query<{ id: string; title: string; color: string; hint: string; enabled: boolean; required: boolean; editable: boolean; filled: number }>(
+      `select sg.id, sg.title, sg.color, sg.hint, sg.enabled, sg.required, sg.editable,
+              (select count(*)::int from goals g join memberships m on m.id = g.membership_id
+               where g.stream_goal_id = sg.id and m.status = 'approved' and g.result <> '') as filled
+       from stream_goals sg where sg.stream_id = $1 order by sg.position, sg.title`,
+      [streamId],
+    );
+    return { allowCustomGoals: s.allow_custom_goals, total, goals };
+  }
+
+  async function goalStream(goalId: string) {
+    const [g] = await db.query<{ stream_id: string }>('select stream_id from stream_goals where id = $1', [goalId]);
+    if (!g) throw notFound('Цель не найдена');
+    return g.stream_id;
+  }
+
+  app.get('/mod/streams/:id/goals', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireStreamAccess(db, req.userId, id);
+    return goalsView(id);
+  });
+
+  app.post('/mod/streams/:id/goals', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    const b = parse(
+      z.object({ title: zText(40).min(1), color: zColor, hint: zText(200).default(''), required: z.boolean().default(false), editable: z.boolean().default(true) }),
+      req.body,
+    );
+    await requireOwner(db, req.userId, id);
+    const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from stream_goals where stream_id = $1', [id]);
+    if (n >= 12) throw badRequest('too_many', 'Глобальных целей может быть не больше 12');
+    const [g] = await db.query<{ id: string }>(
+      `insert into stream_goals (stream_id, title, color, hint, position, required, editable)
+       values ($1, $2, $3, $4, (select coalesce(max(position), -1) + 1 from stream_goals where stream_id = $1), $5, $6) returning id`,
+      [id, b.title.trim(), b.color, b.hint.trim(), b.required, b.editable],
+    );
+    await syncStreamGoal(db, g.id);
+    return goalsView(id);
+  });
+
+  /** Изменить цель потока. Выключение скрывает её у участников (ответы сохраняются), включение возвращает. */
+  app.patch('/mod/stream-goals/:gid', async (req) => {
+    await requireModerator(db, req.userId);
+    const { gid } = parse(z.object({ gid: zId }), req.params);
+    const b = parse(
+      z.object({
+        title: zText(40).min(1).optional(),
+        color: zColor.optional(),
+        hint: zText(200).optional(),
+        enabled: z.boolean().optional(),
+        required: z.boolean().optional(),
+        editable: z.boolean().optional(),
+      }),
+      req.body,
+    );
+    const streamId = await goalStream(gid);
+    await requireOwner(db, req.userId, streamId);
+    await db.query(
+      `update stream_goals set title = coalesce($2, title), color = coalesce($3, color), hint = coalesce($4, hint),
+         enabled = coalesce($5, enabled), required = coalesce($6, required), editable = coalesce($7, editable)
+       where id = $1`,
+      [gid, b.title?.trim() ?? null, b.color ?? null, b.hint?.trim() ?? null, b.enabled ?? null, b.required ?? null, b.editable ?? null],
+    );
+    if (b.enabled) await syncStreamGoal(db, gid);
+    return goalsView(streamId);
   });
 }

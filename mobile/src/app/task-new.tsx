@@ -6,6 +6,7 @@ import { useApp } from '@/data/store';
 import { addDays, todayKey } from '@/lib/date';
 import { Button, Caption, Card, Chip, ConfirmDialog, Field, Header, Screen, Toggle, ui } from '@/ui';
 import { colors } from '@/theme';
+import { visibleGoals } from '@/data/types';
 
 const UNITS = ['шагов', 'минут', 'раз', 'км', 'страниц'];
 
@@ -51,7 +52,7 @@ export default function NewTaskScreen() {
       }>
       <Caption>К какой цели относится</Caption>
       <View style={ui.wrap}>
-        {state.goals.map((g) => (
+        {visibleGoals(state.goals).map((g) => (
           <Chip key={g.id} label={g.title} selected={goalId === g.id} onPress={() => setGoalId(g.id)} />
         ))}
       </View>

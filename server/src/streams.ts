@@ -85,6 +85,7 @@ export type StreamRow = {
   target_index: number;
   indicator_norms: unknown;
   horizons: unknown;
+  allow_custom_goals: boolean;
   moderator: string;
   moderator_phone: string | null;
   moderator_avatar: string | null;
@@ -92,7 +93,7 @@ export type StreamRow = {
 
 export const STREAM_SELECT = `
   select s.id, s.name, s.code, s.timezone, s.start_date::text as start_date, s.duration_days, s.goal_deadline,
-         s.steps_threshold, s.require_approval, s.modules, s.norms, s.reminders, s.target_index, s.indicator_norms, s.horizons, coalesce(nullif(u.name, ''), 'Модератор') as moderator,
+         s.steps_threshold, s.require_approval, s.modules, s.norms, s.reminders, s.target_index, s.indicator_norms, s.horizons, s.allow_custom_goals, coalesce(nullif(u.name, ''), 'Модератор') as moderator,
          u.contact_phone as moderator_phone, u.avatar_path as moderator_avatar
   from streams s join users u on u.id = s.owner_id`;
 
@@ -115,14 +116,27 @@ export function streamView(s: StreamRow) {
     reminders: s.reminders,
     targetIndex: s.target_index,
     horizons: s.horizons,
+    allowCustomGoals: s.allow_custom_goals,
   };
 }
 
 /** При одобрении участник получает копию глобальных целей потока. */
 export async function seedMemberGoals(q: Queryable, membershipId: string, streamId: string) {
   await q.query(
-    `insert into goals (id, membership_id, title, color, hint, position)
-     select gen_random_uuid(), $1, title, color, hint, position from stream_goals where stream_id = $2`,
+    `insert into goals (id, membership_id, title, color, hint, position, stream_goal_id)
+     select gen_random_uuid(), $1, title, color, hint, position, id from stream_goals where stream_id = $2 and enabled`,
     [membershipId, streamId],
+  );
+}
+
+/** Новая или снова включённая цель потока — добавляем её участникам, у кого её ещё нет. Ответы не трогаем. */
+export async function syncStreamGoal(q: Queryable, streamGoalId: string) {
+  await q.query(
+    `insert into goals (id, membership_id, title, color, hint, position, stream_goal_id)
+     select gen_random_uuid(), m.id, sg.title, sg.color, sg.hint, sg.position, sg.id
+     from stream_goals sg join memberships m on m.stream_id = sg.stream_id and m.status in ('approved', 'blocked')
+     where sg.id = $1 and sg.enabled
+       and not exists (select 1 from goals g where g.membership_id = m.id and g.stream_goal_id = sg.id)`,
+    [streamGoalId],
   );
 }

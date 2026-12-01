@@ -51,9 +51,13 @@ export default function GoalScreen() {
         <Text style={[font.title, { fontSize: 14 }]}>{goal.custom ? 'Своя цель' : 'Цель включена модератором'}</Text>
         <Small style={{ fontSize: 12 }}>до {stream.goalDeadline}</Small>
       </Card>
+      {goal.editable === false && goal.result ? (
+        <Small style={{ fontSize: 12 }}>Результат этой цели после заполнения не меняется — так решил модератор потока.</Small>
+      ) : null}
       <Field
         label="Что хочу получить"
         value={result}
+        editable={!(goal.editable === false && !!goal.result)}
         onChangeText={setResult}
         multiline
         maxLength={300}

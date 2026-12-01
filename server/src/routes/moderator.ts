@@ -232,7 +232,9 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     );
     const st = (await memberStats(db, [m], s)).get(m.id)!;
     const goals = await db.query<{ id: string; title: string; color: string; result: string; criteria: { done: boolean }[]; custom: boolean }>(
-      'select id, title, color, result, criteria, custom from goals where membership_id = $1 order by position, title',
+      `select g.id, coalesce(sg.title, g.title) as title, coalesce(sg.color, g.color) as color, g.result, g.criteria, g.custom
+       from goals g left join stream_goals sg on sg.id = g.stream_goal_id
+       where g.membership_id = $1 and (sg.id is null or sg.enabled) order by coalesce(sg.position, g.position), title`,
       [m.id],
     );
     const interim = await db.query<{ id: string; goal_id: string; horizon: string; text: string; target: unknown; unit: string | null; progress: unknown }>(
@@ -357,6 +359,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
         stepsThreshold: z.number().int().min(0).max(100_000).optional(),
         modules: z.object({ statements: z.boolean(), steps: z.boolean(), analyses: z.boolean(), goals: z.boolean(), ai: z.boolean() }).partial().optional(),
         targetIndex: z.number().int().min(10).max(100).optional(),
+        allowCustomGoals: z.boolean().optional(),
         reminders: z
           .object({ enabled: z.boolean(), morning: z.string().regex(HHMM, 'время ЧЧ:ММ'), evening: z.string().regex(HHMM, 'время ЧЧ:ММ') })
           .partial()
@@ -372,7 +375,8 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
          steps_threshold = coalesce($4, steps_threshold),
          modules = modules || coalesce($5::jsonb, '{}'::jsonb),
          reminders = reminders || coalesce($6::jsonb, '{}'::jsonb),
-         target_index = coalesce($7, target_index)
+         target_index = coalesce($7, target_index),
+         allow_custom_goals = coalesce($8, allow_custom_goals)
        where id = $1`,
       [
         id,
@@ -382,6 +386,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
         b.modules ? JSON.stringify(b.modules) : null,
         b.reminders ? JSON.stringify(b.reminders) : null,
         b.targetIndex ?? null,
+        b.allowCustomGoals ?? null,
       ],
     );
     const [s] = await db.query<StreamRow & { require_approval: boolean }>(`${STREAM_SELECT} where s.id = $1`, [id]);

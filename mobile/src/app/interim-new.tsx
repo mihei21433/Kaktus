@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useApp } from '@/data/store';
-import { Horizon, streamHorizons } from '@/data/types';
+import { Horizon, streamHorizons , visibleGoals } from '@/data/types';
 import { Button, Caption, Chip, Field, Header, Screen, Small, ui } from '@/ui';
 
 export default function NewInterimScreen() {
@@ -45,7 +45,7 @@ export default function NewInterimScreen() {
       </View>
       <Caption>Цель</Caption>
       <View style={ui.wrap}>
-        {state.goals.map((g) => (
+        {visibleGoals(state.goals).map((g) => (
           <Chip key={g.id} label={g.title} selected={goalId === g.id} onPress={() => setGoalId(g.id)} />
         ))}
       </View>

@@ -8,7 +8,7 @@ import { Text } from 'react-native';
 
 import { CodeBox } from '@/components/code-box';
 import { api, ApiError } from '@/data/api';
-import { takeFreshCode } from '@/data/fresh-code';
+import { clearFreshCode, peekFreshCode } from '@/data/fresh-code';
 import { useApp } from '@/data/store';
 import { formatDayMonth } from '@/lib/date';
 import { Button, ConfirmDialog, Header, Screen, Small } from '@/ui';
@@ -17,7 +17,7 @@ import { colors, font } from '@/theme';
 export default function MyCodeScreen() {
   const { fresh } = useLocalSearchParams<{ fresh?: string }>();
   const { state, actions, showError } = useApp();
-  const [code, setCode] = useState<string | null>(() => (fresh ? takeFreshCode() : null));
+  const [code, setCode] = useState<string | null>(() => (fresh ? peekFreshCode() : null));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const setAt = state.account?.loginCodeSetAt;
@@ -37,7 +37,12 @@ export default function MyCodeScreen() {
 
   if (fresh) {
     return (
-      <Screen footer={<Button title="Я сохранил(а) код" disabled={!code} onPress={() => router.replace('/')} />}>
+      <Screen footer={<Button title="Я сохранил(а) код" disabled={!code}
+            onPress={() => {
+              clearFreshCode();
+              router.replace('/');
+            }}
+          />}>
         <Text style={[font.h1, { marginTop: 24 }]}>Вы в потоке!</Text>
         <Small color={colors.text}>
           Это ваш личный код входа. Сохраните его: сделайте скриншот или отправьте себе. По нему вы войдёте на новом телефоне — SMS не

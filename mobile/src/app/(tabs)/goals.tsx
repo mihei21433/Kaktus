@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { goalProgress, tasksForDate, useApp } from '@/data/store';
-import { Horizon, InterimGoal, StreamHorizon, streamHorizons } from '@/data/types';
+import { Horizon, InterimGoal, StreamHorizon, streamHorizons, visibleGoals } from '@/data/types';
 import { addDays, diffDays, plural, todayKey } from '@/lib/date';
 import { Button, Caption, Card, Chip, LinkButton, ProgressBar, Screen, Segmented, Small, Tag, ui } from '@/ui';
 import { colors, font } from '@/theme';
@@ -40,7 +40,7 @@ function GoalList() {
   return (
     <>
       <Small>Цели программы — заполните, к чему придёте. Задачи ставятся внутри цели.</Small>
-      {state.goals.map((g) => {
+      {visibleGoals(state.goals).map((g) => {
         const p = Math.round(goalProgress(g) * 100);
         const own = tasks.filter((t) => t.goalId === g.id);
         return (
@@ -49,6 +49,7 @@ function GoalList() {
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: g.color }} />
               <Text style={[font.title, { flex: 1 }]}>{g.title}</Text>
               {g.custom ? <Tag label="своя" color={colors.textSecondary} /> : null}
+              {g.required && !g.result ? <Tag label="обязательна" color={colors.red} /> : null}
               {g.result ? (
                 <Text style={{ color: colors.green, fontSize: 12, fontWeight: '600' }}>
                   до {stream.goalDeadline} · {p} %
@@ -77,12 +78,14 @@ function GoalList() {
           </Card>
         );
       })}
-      <Pressable onPress={() => router.push('/goal-new')}>
-        <Card borderColor={colors.green} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ color: colors.green, fontWeight: '600' }}>+ Создать свою цель</Text>
-          <Small style={{ fontSize: 11 }}>если разрешил модератор</Small>
-        </Card>
-      </Pressable>
+      {stream.allowCustomGoals !== false ? (
+        <Pressable onPress={() => router.push('/goal-new')}>
+          <Card borderColor={colors.green} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ color: colors.green, fontWeight: '600' }}>+ Создать свою цель</Text>
+            <Small style={{ fontSize: 11 }}>карьера, спорт, учёба</Small>
+          </Card>
+        </Pressable>
+      ) : null}
     </>
   );
 }
@@ -101,7 +104,8 @@ function Overview() {
   const horizon = enabled.some((h) => h.id === picked) ? picked : (enabled[0]?.id ?? picked);
   const [open, setOpen] = useState<string | null>(null);
   const [delta, setDelta] = useState('');
-  const filled = state.goals.filter((g) => g.result).length;
+  const goals = visibleGoals(state.goals);
+  const filled = goals.filter((g) => g.result).length;
   const list = state.interim.filter((i) => i.horizon === horizon);
   const hLabel = all.find((h) => h.id === horizon)?.name ?? '';
 
@@ -110,9 +114,9 @@ function Overview() {
       <Card style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Text style={font.title}>Мои цели программы</Text>
-          <Tag label={`${filled} / ${state.goals.length} заполнено`} color={colors.orange} />
+          <Tag label={`${filled} / ${goals.length} заполнено`} color={colors.orange} />
         </View>
-        {state.goals.map((g) => (
+        {goals.map((g) => (
           <Pressable key={g.id} onPress={() => openGoal(g.id)} style={[ui.row, { paddingVertical: 4 }]}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: g.color }} />
             <Text style={{ color: colors.text, flex: 1 }}>{g.title}</Text>
@@ -121,10 +125,12 @@ function Overview() {
             </Text>
           </Pressable>
         ))}
+{state.membership.stream?.allowCustomGoals !== false ? (
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <LinkButton title="+ Создать свою цель" onPress={() => router.push('/goal-new')} />
           <Small style={{ fontSize: 11 }}>если разрешил модератор</Small>
         </View>
+        ) : null}
       </Card>
 
       {enabled.length ? (

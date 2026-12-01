@@ -77,12 +77,28 @@ export async function buildState(q: Queryable, userId: string) {
   }
 
   const mid = m.id;
+  // Цели из цели потока берут название, цвет и подсказку у неё; выключенные модератором — скрыты (hidden), но задачи на них не теряются
   state.goals = (
-    await q.query<{ id: string; title: string; color: string; hint: string; result: string; criteria: unknown; custom: boolean; split_weekly: boolean }>(
-      'select * from goals where membership_id = $1 order by position, title',
+    await q.query<{ id: string; title: string; color: string; hint: string; result: string; criteria: unknown; custom: boolean; split_weekly: boolean; required: boolean | null; editable: boolean | null; enabled: boolean | null }>(
+      `select g.id, coalesce(sg.title, g.title) as title, coalesce(sg.color, g.color) as color, coalesce(sg.hint, g.hint) as hint,
+              g.result, g.criteria, g.custom, g.split_weekly, sg.required, sg.editable, sg.enabled
+       from goals g left join stream_goals sg on sg.id = g.stream_goal_id
+       where g.membership_id = $1 order by coalesce(sg.position, g.position), title`,
       [mid],
     )
-  ).map((g) => ({ id: g.id, title: g.title, color: g.color, hint: g.hint, result: g.result, criteria: g.criteria, custom: g.custom, splitWeekly: g.split_weekly }));
+  ).map((g) => ({
+    id: g.id,
+    title: g.title,
+    color: g.color,
+    hint: g.hint,
+    result: g.result,
+    criteria: g.criteria,
+    custom: g.custom,
+    splitWeekly: g.split_weekly,
+    required: !!g.required,
+    editable: g.editable !== false,
+    hidden: g.enabled === false,
+  }));
 
   state.interim = (
     await q.query<{ id: string; goal_id: string; horizon: string; text: string; target: unknown; unit: string | null; progress: unknown; start_date: string }>(

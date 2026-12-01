@@ -220,6 +220,13 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     const { membership } = await requireMember(db, req.userId);
     const g = await ownGoal(db, membership.id, id);
     if (b.title !== undefined && !g.custom) throw forbidden('Название цели задаёт модератор');
+    if (b.result !== undefined) {
+      const [rule] = await db.query<{ editable: boolean; result: string }>(
+        'select sg.editable, g.result from goals g join stream_goals sg on sg.id = g.stream_goal_id where g.id = $1',
+        [id],
+      );
+      if (rule && !rule.editable && rule.result && rule.result !== b.result) throw forbidden('Результат этой цели менять нельзя — так решил модератор потока');
+    }
     await db.query(
       `update goals set
          result = coalesce($2, result),
@@ -234,7 +241,8 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
 
   app.post('/me/goals', async (req) => {
     const b = parse(z.object({ id: zId, title: zText(60).min(1), result: zText(300).min(1) }), req.body);
-    const { membership } = await requireMember(db, req.userId);
+    const { membership, stream } = await requireMember(db, req.userId);
+    if (stream.allow_custom_goals === false) throw forbidden('В этом потоке свои цели создавать нельзя');
     const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from goals where membership_id = $1 and custom', [membership.id]);
     if (n >= 5) throw badRequest('too_many_goals', 'Своих целей может быть не больше пяти');
     await db.query(

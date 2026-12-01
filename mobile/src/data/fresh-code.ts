@@ -6,8 +6,8 @@ let fresh: string | null = null;
 export const setFreshCode = (c: string | null) => {
   fresh = c;
 };
-export const takeFreshCode = () => {
-  const c = fresh;
+/** Код остаётся в памяти, пока человек не подтвердит «сохранил»: экран может открыться повторно. */
+export const peekFreshCode = () => fresh;
+export const clearFreshCode = () => {
   fresh = null;
-  return c;
 };

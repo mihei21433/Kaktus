@@ -32,6 +32,8 @@ export type Stream = {
   stepsThreshold: number;
   norms: FitnessNorm[];
   horizons?: StreamHorizon[];
+  /** Участник может создавать свои цели (по умолчанию — да) */
+  allowCustomGoals?: boolean;
   /** Разделы, включённые модератором */
   modules: { statements: boolean; steps: boolean; analyses: boolean; goals: boolean; ai: boolean };
   reminders?: Reminders;
@@ -74,7 +76,16 @@ export type Goal = {
   criteria: Criterion[];
   custom: boolean;
   splitWeekly: boolean;
+  /** Модератор отметил цель обязательной к заполнению */
+  required?: boolean;
+  /** false — результат после заполнения менять нельзя */
+  editable?: boolean;
+  /** Цель выключена модератором: не показывается, задачи на ней сохраняются */
+  hidden?: boolean;
 };
+
+/** Цели, которые показываются участнику (без выключенных модератором). */
+export const visibleGoals = (goals: Goal[]) => goals.filter((g) => !g.hidden);
 
 export type InterimGoal = {
   id: string;
