@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { buildApp } from '../src/app.js';
+import { digestText, runDigest } from '../src/digest.js';
 import { loadConfig } from '../src/config.js';
 import { Db, migrate, openDb } from '../src/db/index.js';
 import { addDays, todayIn } from '../src/lib/time.js';
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
-const pushes: { userId: string; title: string; data: unknown }[] = [];
+const pushes: { userId: string; title: string; body?: string; data: unknown }[] = [];
+const digestPush = { notifyUser: async (userId: string, title: string, body: string, data?: unknown) => void pushes.push({ userId, title, body, data }) };
 const today = todayIn('Asia/Almaty');
 
 before(async () => {
@@ -96,6 +98,45 @@ describe('Кому написать сегодня', () => {
     assert.match(r.body.praise[0].reasons[0].text, /^9 дней подряд/);
     // никаких значений анализов и индекса — только факт сдачи
     assert.ok(!JSON.stringify(r.body).includes('индекс'));
+  });
+
+  it('утренняя сводка: одна в день, только числа, по настройке', async () => {
+    const at930 = new Date(`${today}T04:30:00Z`); // 09:30 по Алматы
+    const before = pushes.length;
+    assert.equal(await runDigest(db, digestPush, new Date(`${today}T03:00:00Z`)), 0); // 08:00 — рано
+    assert.equal(await runDigest(db, digestPush, at930), 1);
+    const p = pushes.at(-1)!;
+    assert.equal(p.userId, mod.userId);
+    assert.equal(p.title, 'Сводка на сегодня');
+    assert.equal(p.body, '«Поток»: написать 2, похвалить 1');
+    assert.deepEqual(p.data, { type: 'digest' });
+    assert.equal(await runDigest(db, digestPush, at930), 0); // второй раз в тот же день — нет
+    assert.equal(pushes.length, before + 1);
+
+    const off = await call('PATCH', '/v1/mod/digest', mod.accessToken, { enabled: false, time: '08:30' });
+    assert.deepEqual(off.body, { enabled: false, time: '08:30' });
+    assert.deepEqual((await call('GET', '/v1/me/state', mod.accessToken)).body.account.digest, { enabled: false, time: '08:30' });
+    assert.equal((await call('PATCH', '/v1/mod/digest', mod.accessToken, { time: '25:00' })).status, 400);
+
+    assert.deepEqual(digestText([{ name: 'А', write: 0, praise: 0, pending: 0 }]), null);
+    assert.deepEqual(digestText([{ name: 'А', write: 2, praise: 0, pending: 1 }, { name: 'Б', write: 1, praise: 3, pending: 0 }, { name: 'В', write: 0, praise: 0, pending: 0 }]), [
+      'Сводка на сегодня',
+      'написать 3, похвалить 3, заявок 1 — в потоках: 2',
+    ]);
+  });
+
+  it('сводка по потокам', async () => {
+    const r = await call('GET', '/v1/mod/summary', mod.accessToken);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const s = r.body[0];
+    assert.equal(s.members, 3);
+    assert.equal(s.write, 2);
+    assert.equal(s.praise, 1);
+    assert.equal(s.pending, 0);
+    assert.equal(s.myRole, 'trainer');
+    assert.equal(s.team, 1);
+    assert.deepEqual(s.measurement, { name: 'Старт', deadline: addDays(today, 1), submitted: 1 });
+    assert.ok(s.lastTeamActivity);
   });
 
   it('«связались» убирает участника из списка и показывает, кто написал; чужим — нет доступа', async () => {
