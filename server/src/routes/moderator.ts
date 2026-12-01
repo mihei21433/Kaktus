@@ -10,6 +10,7 @@ import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId, zText } from '../lib/validate.js';
 import { streamCode as newStreamCode } from '../lib/crypto.js';
 import { attentionForStream, attentionList } from '../attention.js';
+import { streamRating } from '../rating.js';
 import { memberStats, MemberLabel } from '../stats.js';
 import { logAccess } from './analyses.js';
 import { createStream, seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
@@ -278,6 +279,16 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     return { ok: true };
   });
 
+  /** Рейтинг шагов потока для команды (скрытые участники видны с пометкой — команда видит всех). */
+  app.get('/mod/streams/:id/rating', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    const { week } = parse(z.object({ week: z.enum(['current', 'previous']).default('current') }), req.query);
+    await requireStreamAccess(db, req.userId, id);
+    const [s] = await db.query<StreamRow>(`${STREAM_SELECT} where s.id = $1`, [id]);
+    return streamRating(db, s, week);
+  });
+
   app.get('/mod/streams/:id/members', async (req) => {
     await requireModerator(db, req.userId);
     const { id } = parse(z.object({ id: zId }), req.params);
@@ -449,7 +460,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
         name: zText(80).min(1).optional(),
         requireApproval: z.boolean().optional(),
         stepsThreshold: z.number().int().min(0).max(100_000).optional(),
-        modules: z.object({ statements: z.boolean(), steps: z.boolean(), analyses: z.boolean(), goals: z.boolean(), ai: z.boolean() }).partial().optional(),
+        modules: z.object({ statements: z.boolean(), steps: z.boolean(), analyses: z.boolean(), goals: z.boolean(), ai: z.boolean(), rating: z.boolean() }).partial().optional(),
         targetIndex: z.number().int().min(10).max(100).optional(),
         allowCustomGoals: z.boolean().optional(),
         reminders: z

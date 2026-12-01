@@ -5,9 +5,9 @@ import { Pressable, Text, View } from 'react-native';
 import { Avatar, LabelTag, LoadState } from '@/components/mod-ui';
 import { AttentionSummary } from '@/components/attention';
 import { Attention, MemberLabel, MemberRow, useQuery } from '@/data/mod';
-import { Stream } from '@/data/types';
+import { ratingOn, Stream } from '@/data/types';
 import { formatNumber } from '@/lib/date';
-import { Button, Card, Chip, Header, Screen, Small, ui } from '@/ui';
+import { Button, Card, Chip, Header, RowLink, Screen, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
 type Filter = 'all' | MemberLabel;
@@ -45,6 +45,11 @@ export default function StreamMembersScreen() {
         </View>
       }>
       <AttentionSummary data={attention.data} streamId={id} />
+      {ratingOn(stream.data) ? (
+        <Card style={{ paddingVertical: 0 }}>
+          <RowLink title="Рейтинг шагов" subtitle="топ недели — кого похвалить" onPress={() => router.push({ pathname: '/rating', params: { streamId: id } })} />
+        </Card>
+      ) : null}
       <View style={ui.wrap}>
         {FILTERS.map((f) => (
           <Chip key={f.value} label={`${f.label} · ${count(f.value)}`} color={colors.text} selected={filter === f.value} onPress={() => setFilter(f.value)} />

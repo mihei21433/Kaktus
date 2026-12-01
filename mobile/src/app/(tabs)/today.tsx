@@ -3,8 +3,9 @@ import { Pressable, Text, View } from 'react-native';
 
 import { HintCards } from '@/components/hints';
 import { TaskRow } from '@/components/task-row';
+import { useQuery } from '@/data/mod';
 import { goalProgress, tasksForDate, useApp } from '@/data/store';
-import { streamHorizons, visibleGoals } from '@/data/types';
+import { type Rating, ratingOn, streamHorizons, visibleGoals } from '@/data/types';
 import { diffDays, formatDayMonth, formatNumber, formatTime, todayKey } from '@/lib/date';
 import { Caption, Card, Ionicons, LinkButton, ProgressBar, Screen, Small, Stat } from '@/ui';
 import { colors, font } from '@/theme';
@@ -20,6 +21,7 @@ export default function TodayScreen() {
   const statement = state.statements[today];
   const steps = state.steps[today];
 
+  const rating = useQuery<Rating>(!state.demo && ratingOn(stream) ? '/v1/me/rating' : null).data;
   const mainGoal = visibleGoals(state.goals)[0];
   const weekOn = streamHorizons(stream).some((h) => h.id === 'week' && h.enabled);
   const weekly = weekOn ? state.interim.find((i) => i.goalId === mainGoal?.id && i.horizon === 'week') : undefined;
@@ -93,7 +95,17 @@ export default function TodayScreen() {
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Stat label="Задачи" value={`${doneCount} из ${tasks.length}`} onPress={() => router.push('/day-plan')} />
-        <View style={{ flex: 1 }} />
+        {rating ? (
+          <Stat
+            label="Рейтинг недели"
+            value={rating.me ? `${rating.me.rank <= 3 ? ['🥇', '🥈', '🥉'][rating.me.rank - 1] + ' ' : ''}${rating.me.rank} из ${rating.total}` : '—'}
+            sub={rating.me ? `${formatNumber(rating.me.total)} шагов` : 'кто впереди?'}
+            subColor={colors.green}
+            onPress={() => router.push('/rating')}
+          />
+        ) : (
+          <View style={{ flex: 1 }} />
+        )}
       </View>
 
       {mainGoal ? (

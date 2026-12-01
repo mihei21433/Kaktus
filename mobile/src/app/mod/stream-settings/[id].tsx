@@ -23,6 +23,7 @@ const MODULES: { key: ModuleKey; title: string; sub: string }[] = [
   { key: 'steps', title: 'Шаги и физнормативы', sub: 'порог и нормативы потока' },
   { key: 'goals', title: 'Цели по срокам', sub: 'промежуточные цели · сроки ниже' },
   { key: 'analyses', title: 'Анализы и индекс здоровья', sub: 'замеры, нормы, индекс' },
+  { key: 'rating', title: 'Рейтинг шагов', sub: 'топ недели по шагам в потоке' },
 ];
 
 export default function StreamSettingsScreen() {
@@ -124,7 +125,7 @@ export default function StreamSettingsScreen() {
                   <Small style={{ fontSize: 12 }}>{m.sub}</Small>
                 </View>
                 <Toggle
-                  value={data.modules[m.key]}
+                  value={data.modules[m.key] ?? m.key === 'rating'}
                   onChange={(v) => (v ? patch({ modules: { [m.key]: true } }) : setTurningOff(m.key))}
                 />
               </View>
