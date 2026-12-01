@@ -1,18 +1,16 @@
 /**
- * Рейтинг шагов: топ недели в потоке. Участник видит своё место и сколько не хватает до следующего;
- * может скрыть себя из рейтинга. Команда открывает тот же экран со streamId — видит рейтинг потока.
+ * Рейтинг шагов: топ недели в потоке. Участник видит своё место и сколько не хватает до следующего.
+ * Команда открывает тот же экран со streamId — видит рейтинг потока.
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Avatar, LoadState } from '@/components/mod-ui';
-import { api, ApiError } from '@/data/api';
 import { useQuery } from '@/data/mod';
-import { useApp } from '@/data/store';
 import type { Rating } from '@/data/types';
 import { formatDayMonth, formatNumber, plural } from '@/lib/date';
-import { Card, Header, Screen, Segmented, Small, Toggle, ui } from '@/ui';
+import { Card, Header, Screen, Segmented, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
 type Week = 'current' | 'previous';
@@ -21,23 +19,9 @@ const steps = (n: number) => `${formatNumber(n)} ${plural(n, ['шаг', 'шаг�
 
 export default function RatingScreen() {
   const { streamId } = useLocalSearchParams<{ streamId?: string }>();
-  const { showError } = useApp();
   const [week, setWeek] = useState<Week>('current');
   const path = streamId ? `/v1/mod/streams/${streamId}/rating?week=${week}` : `/v1/me/rating?week=${week}`;
   const { data, error, loading, reload } = useQuery<Rating>(path);
-  const [hiding, setHiding] = useState(false);
-
-  const setHidden = async (hidden: boolean) => {
-    setHiding(true);
-    try {
-      await api('PUT', '/v1/me/rating-visibility', { hidden });
-      await reload();
-    } catch (e) {
-      showError(e instanceof ApiError ? e.message : 'Не удалось сохранить');
-    } finally {
-      setHiding(false);
-    }
-  };
 
   return (
     <Screen header={<Header title="Рейтинг шагов" onBack={() => router.back()} />}>
@@ -107,17 +91,6 @@ export default function RatingScreen() {
             <Small>Пока в рейтинге никого нет.</Small>
           )}
 
-          {!streamId ? (
-            <Card style={{ gap: 6 }}>
-              <View style={[ui.row, { justifyContent: 'space-between' }]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.text, fontSize: 15 }}>Скрыть меня из рейтинга</Text>
-                  <Small style={{ fontSize: 12 }}>Другие участники вас не увидят, вы своё место видите</Small>
-                </View>
-                <Toggle value={data.hidden} onChange={(v) => !hiding && void setHidden(v)} />
-              </View>
-            </Card>
-          ) : null}
           <Small style={{ fontSize: 11 }}>
             В рейтинге — имя и первая буква фамилии. Шаги из телефона приходят автоматически; «есть ввод вручную» — на неделе были шаги, введённые
             руками.

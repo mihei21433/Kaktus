@@ -157,7 +157,6 @@ export type Rating = {
   total: number;
   participants: number;
   me: (RatingRow & { toNext: number }) | null;
-  hidden: boolean;
   rows: RatingRow[];
 };
 
