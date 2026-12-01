@@ -70,6 +70,11 @@ export default function ProfileScreen() {
         <View style={{ height: 1, backgroundColor: colors.border }} />
         <RowLink title="Мой поток" subtitle="разделы и контакт модератора" value={stream.name} onPress={() => router.push('/my-stream')} />
       </Card>
+      {!state.demo ? (
+        <Card style={{ paddingVertical: 0 }}>
+          <RowLink title="Сменить аккаунт" subtitle="модератор и участник на одном телефоне" onPress={() => router.push('/accounts')} />
+        </Card>
+      ) : null}
       <RowLink title={state.demo ? 'Выйти из демо' : 'Выйти из аккаунта'} color={colors.blue} onPress={() => setLogout(true)} />
       {!state.demo ? <RowLink title="Выйти из потока" color={colors.red} onPress={() => setLeave(true)} /> : null}
       <RowLink title="Удалить аккаунт" color={colors.red} onPress={() => router.push('/delete-account')} />

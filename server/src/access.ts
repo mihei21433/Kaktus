@@ -61,10 +61,15 @@ export function canManage(actor: StreamRole, target: StreamRole): boolean {
   return RANK[actor] > RANK[target];
 }
 
-/** Условие SQL «поток виден пользователю $N»: свой поток или платформенная роль. */
-export const visibleStream = (param: string) =>
-  `(exists (select 1 from users pu where pu.id = ${param} and pu.platform_role is not null)
-    or exists (select 1 from stream_moderators vm where vm.stream_id = s.id and vm.user_id = ${param}))`;
+/** Условие SQL «поток виден пользователю $N»: свой поток или платформенная роль. Архивные — отдельно. */
+export const visibleStream = (param: string, archived = false) =>
+  `(s.archived_at is ${archived ? 'not ' : ''}null and (exists (select 1 from users pu where pu.id = ${param} and pu.platform_role is not null)
+    or exists (select 1 from stream_moderators vm where vm.stream_id = s.id and vm.user_id = ${param})))`;
+
+/** Архивировать поток — владелец и тренеры. */
+export async function requireArchiver(q: Queryable, userId: string) {
+  if (!(await platformRole(q, userId))) throw forbidden('Отправить поток в архив могут владелец и тренеры');
+}
 
 export const myRoleSql = (param: string) =>
   `coalesce((select platform_role from users where id = ${param}), (select role from stream_moderators where stream_id = s.id and user_id = ${param}))`;

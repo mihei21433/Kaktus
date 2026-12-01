@@ -11,6 +11,7 @@ import { AppState as RNAppState } from 'react-native';
 import { todayKey } from '@/lib/date';
 import { phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
 import { enableStepsBackground } from '@/lib/steps-background';
+import * as accounts from './accounts';
 import * as api from './api';
 import * as outbox from './outbox';
 import { configureForegroundNotifications, registerForPush } from './push';
@@ -81,6 +82,37 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
       });
     }
 
+    /** Запомнить текущий вход, чтобы вернуться к нему без кода. */
+    async function rememberCurrent(): Promise<boolean> {
+      const s = get();
+      const sess = api.currentSession();
+      if (!sess || !s.account?.id) return false;
+      const role = s.account.platformRole
+        ? s.account.platformRole === 'owner'
+          ? 'Владелец'
+          : 'Тренер'
+        : s.account.isModerator
+          ? 'Команда потока'
+          : s.membership.stream
+            ? `Участник · ${s.membership.stream.name}`
+            : 'Участник';
+      await accounts.rememberAccount({
+        id: s.account.id,
+        name: s.profile.name || s.account.phone || 'Без имени',
+        role,
+        avatarUrl: s.profile.avatarUrl ?? null,
+        refreshToken: sess.refreshToken,
+        savedAt: new Date().toISOString(),
+      });
+      return true;
+    }
+
+    /** Перед сменой аккаунта всё несохранённое должно уйти на сервер. */
+    async function readyToSwitch(): Promise<string | null> {
+      const r = await outbox.flush();
+      return r.left ? 'Есть отметки, которые ещё не отправлены — дождитесь связи и попробуйте снова' : null;
+    }
+
     return {
       refresh,
 
@@ -98,6 +130,41 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
         await refresh();
         return get();
       },
+      /* --- Несколько аккаунтов на телефоне --- */
+      rememberCurrent,
+      readyToSwitch,
+      /** Переключиться на сохранённый аккаунт. */
+      async switchAccount(id: string): Promise<string | null> {
+        const busy = await readyToSwitch();
+        if (busy) return busy;
+        const target = (await accounts.loadAccounts()).find((a) => a.id === id);
+        if (!target) return 'Аккаунт не найден';
+        await rememberCurrent();
+        await accounts.forgetAccount(id);
+        api.setSession({ accessToken: '', refreshToken: target.refreshToken });
+        setState((s) => ({ ...initialState(), consent: s.consent }));
+        setLoggedIn(true);
+        await refresh();
+        if (!get().account) return 'Вход в этот аккаунт устарел — войдите по личному коду';
+        void registerForPush();
+        return null;
+      },
+      /** Добавить ещё один аккаунт: текущий запоминается, открывается вход или вступление. */
+      async addAccount(): Promise<string | null> {
+        const busy = await readyToSwitch();
+        if (busy) return busy;
+        if (!(await rememberCurrent())) return 'Не удалось запомнить текущий аккаунт';
+        api.setSession(null); // без выхода на сервере — к этому аккаунту можно вернуться
+        setLoggedIn(false);
+        setState((s) => ({ ...initialState(), consent: s.consent }));
+        return null;
+      },
+      /** Убрать сохранённый аккаунт с телефона (вход в нём завершается). */
+      async forgetSavedAccount(id: string) {
+        const a = await accounts.forgetAccount(id);
+        if (a) await api.revokeRefreshToken(a.refreshToken);
+      },
+
       async logout() {
         await outbox.clearOutbox();
         await api.logout();

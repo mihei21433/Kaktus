@@ -35,6 +35,15 @@ export default function TodayScreen() {
         </Small>
       </View>
 
+      {stream.archived ? (
+        <Card borderColor="#5A4520" background={colors.orangeDim}>
+          <Text style={[font.title, { fontSize: 14 }]}>Поток завершён</Text>
+          <Small style={{ fontSize: 12 }} color={colors.text}>
+            Поток в архиве: напоминания больше не приходят. Все ваши данные сохранены.
+          </Small>
+        </Card>
+      ) : null}
+
       {state.analyses?.current && !state.analyses.current.submitted ? (
         <Card background="#14243A" borderColor="#1E3A5C" onPress={() => router.push('/analyses')} style={{ flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>

@@ -43,6 +43,7 @@ export async function initSession(): Promise<Session | null> {
   return session;
 }
 export const hasSession = () => !!session;
+export const currentSession = () => session;
 export function setSession(s: Session | null) {
   session = s;
   void saveSession(s);
@@ -154,6 +155,11 @@ export async function joinWithStreamCode(streamCode: string, who: { firstName: s
 export async function loginWithCode(code: string) {
   const t = await raw('POST', '/v1/auth/code-login', { code });
   setSession({ accessToken: t.accessToken, refreshToken: t.refreshToken });
+}
+
+/** Завершить вход на сервере по ключу продления (аккаунт убирают с телефона). */
+export async function revokeRefreshToken(refreshToken: string) {
+  await raw('POST', '/v1/auth/logout', { refreshToken }).catch(() => {});
 }
 
 export async function logout() {

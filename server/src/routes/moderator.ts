@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { canAssign, canManage, myRoleSql, platformRole, RANK, requireModerator, requireOwner, requirePlatformStaff, requireStreamAccess, streamRole, type StreamRole, visibleStream } from '../access.js';
+import { canAssign, canManage, myRoleSql, platformRole, RANK, requireArchiver, requireModerator, requireOwner, requirePlatformStaff, requireStreamAccess, streamRole, type StreamRole, visibleStream } from '../access.js';
 import type { Deps } from '../context.js';
 import type { Queryable } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
@@ -75,15 +75,50 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
 
   app.get('/mod/streams', async (req) => {
     await requireModerator(db, req.userId);
+    const { archived } = parse(z.object({ archived: z.enum(['true', 'false']).default('false') }), req.query);
     const rows = await db.query<StreamRow & { members: number; pending: number; my_role: string }>(
       `${STREAM_SELECT.replace('from streams s', `, ${myRoleSql('$1')} as my_role, (select count(*)::int from memberships m where m.stream_id = s.id and m.status in ('approved','blocked')) as members,
          (select count(*)::int from memberships m where m.stream_id = s.id and m.status = 'pending') as pending
        from streams s`)}
-       where ${visibleStream('$1')}
+       where ${visibleStream('$1', archived === 'true')}
        order by s.created_at desc`,
       [req.userId],
     );
-    return rows.map((r) => ({ ...streamView(r), myRole: r.my_role, members: r.members, pending: r.pending }));
+    return rows.map((r) => ({ ...streamView(r), myRole: r.my_role, members: r.members, pending: r.pending, archivedAt: r.archived_at }));
+  });
+
+  /** Архив: поток пропадает из списков, вступить нельзя, напоминания не идут. Данные сохраняются, можно вернуть. */
+  app.post('/mod/streams/:id/archive', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireStreamAccess(db, req.userId, id);
+    await requireArchiver(db, req.userId);
+    await db.query('update streams set archived_at = coalesce(archived_at, now()), archived_by = $2 where id = $1', [id, req.userId]);
+    return { ok: true };
+  });
+
+  app.post('/mod/streams/:id/unarchive', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireStreamAccess(db, req.userId, id);
+    await requireArchiver(db, req.userId);
+    await db.query('update streams set archived_at = null, archived_by = null where id = $1', [id]);
+    return { ok: true };
+  });
+
+  /** Удалить поток навсегда — только владелец, с вводом названия. Удаляются все данные участников потока и их файлы. */
+  app.delete('/mod/streams/:id', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    const { confirmName } = parse(z.object({ confirmName: z.string().max(200) }), req.body ?? {});
+    await requireStreamAccess(db, req.userId, id);
+    if ((await platformRole(db, req.userId)) !== 'owner') throw forbidden('Удалить поток может только владелец');
+    const [s] = await db.query<{ name: string }>('select name from streams where id = $1', [id]);
+    if (confirmName.trim().toLowerCase() !== s.name.trim().toLowerCase()) throw badRequest('confirm_name', 'Название не совпадает — поток не удалён');
+    const members = await db.query<{ id: string }>('select id from memberships where stream_id = $1', [id]);
+    await db.query('delete from streams where id = $1', [id]);
+    for (const m of members) await files.removeMembership(m.id);
+    return { ok: true, members: members.length };
   });
 
   app.get('/mod/streams/:id/memberships', async (req) => {

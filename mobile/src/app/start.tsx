@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 
 import { Logo } from '@/components/logo';
+import { SavedAccountsList, useSavedAccounts } from '@/components/saved-accounts';
 import { useApp } from '@/data/store';
 import { Button, Card, LinkButton, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
@@ -14,11 +15,18 @@ const STEPS = [
 
 export default function StartScreen() {
   const { actions, loggedIn } = useApp();
+  const saved = useSavedAccounts();
   return (
     <Screen
       scroll={false}
       footer={
         <>
+          {!loggedIn && saved.list.length ? (
+            <>
+              <Small style={{ fontSize: 12 }}>Вернуться в аккаунт на этом телефоне</Small>
+              <SavedAccountsList list={saved.list} onChanged={saved.reload} />
+            </>
+          ) : null}
           <Button
             title="Вступить по коду"
             onPress={() => router.push('/join')}

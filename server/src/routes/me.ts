@@ -48,7 +48,7 @@ export async function buildState(q: Queryable, userId: string) {
   const stream = m ? await loadStream(q, m.stream_id) : null;
 
   const state = {
-    account: { phone: u.phone, email: u.email, isModerator: u.is_moderator, loginCodeSetAt: u.login_code_set_at, modTermsVersion: u.mod_terms_version, platformRole: u.platform_role, digest: { enabled: u.digest_enabled, time: u.digest_time } },
+    account: { id: u.id, phone: u.phone, email: u.email, isModerator: u.is_moderator, loginCodeSetAt: u.login_code_set_at, modTermsVersion: u.mod_terms_version, platformRole: u.platform_role, digest: { enabled: u.digest_enabled, time: u.digest_time } },
     consent: u.consent_version
       ? { version: u.consent_version, acceptedAt: u.consent_accepted_at, aiTransfer: u.ai_transfer }
       : null,
@@ -337,6 +337,7 @@ export async function joinStream(q: Queryable, userId: string, code: string) {
   }
   const [s] = await q.query<StreamRow & { require_approval: boolean }>(`${STREAM_SELECT} where s.code = $1`, [normalizeCode(code)]);
   if (!s) throw notFound('Такого кода нет. Проверьте буквы или спросите код у модератора');
+  if (s.archived_at) throw conflict('stream_archived', 'Этот поток завершён — вступить в него нельзя. Спросите у модератора код нового потока');
   const status = s.require_approval ? 'pending' : 'approved';
   const [m] = await q.query<{ id: string }>(
     `insert into memberships (stream_id, user_id, status, decided_at) values ($1, $2, $3, case when $3 = 'approved' then now() end) returning id`,
