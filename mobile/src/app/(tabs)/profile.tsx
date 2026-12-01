@@ -49,9 +49,6 @@ export default function ProfileScreen() {
         />
       </Card>
       <Card style={{ paddingVertical: 0 }}>
-        <RowLink title="Экспорт моих данных" value="скоро" />
-      </Card>
-      <Card style={{ paddingVertical: 0 }}>
         <AppVersionRow />
         <View style={{ height: 1, backgroundColor: colors.border }} />
         <RowLink title="Журнал доступа к моим данным" subtitle="когда модератор открывал данные о здоровье" onPress={() => router.push('/access-log')} />
