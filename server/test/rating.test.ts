@@ -108,17 +108,11 @@ describe('Рейтинг шагов', () => {
     assert.ok(!JSON.stringify(r.body).includes('+7716') && !JSON.stringify(r.body).includes('Иванова'));
   });
 
-  it('скрыть себя: другие не видят, места пересчитываются, сам видит себя', async () => {
-    assert.deepEqual((await call('PUT', '/v1/me/rating-visibility', people.anna.accessToken, { hidden: true })).body, { hidden: true });
-    const forBoris = (await call('GET', '/v1/me/rating', people.boris.accessToken)).body;
-    assert.deepEqual(forBoris.rows.map((x: J) => [x.rank, x.name]), [[1, 'Борис П.'], [1, 'Вера С.']]);
-    const forAnna = (await call('GET', '/v1/me/rating', people.anna.accessToken)).body;
-    assert.equal(forAnna.me.rank, 1);
-    assert.equal(forAnna.hidden, true);
-    // команда видит рейтинг потока
+  it('скрыться из рейтинга нельзя; команда видит рейтинг потока', async () => {
+    assert.equal((await call('PUT', '/v1/me/rating-visibility', people.anna.accessToken, { hidden: true })).status, 404);
     const team = await call('GET', `/v1/mod/streams/${streamId}/rating`, mod.accessToken);
     assert.equal(team.status, 200);
-    await call('PUT', '/v1/me/rating-visibility', people.anna.accessToken, { hidden: false });
+    assert.equal(team.body.rows.length, 3);
   });
 
   it('модератор выключает рейтинг', async () => {

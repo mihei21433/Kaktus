@@ -198,13 +198,6 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     return streamRating(db, stream, week, membership.id);
   });
 
-  /** Скрыть себя из рейтинга (другие участники не видят, сам участник видит своё место). */
-  app.put('/me/rating-visibility', async (req) => {
-    const { hidden } = parse(z.object({ hidden: z.boolean() }), req.body);
-    await db.query('update users set hide_from_rating = $2 where id = $1', [req.userId, hidden]);
-    return { hidden };
-  });
-
   /** Шаги со скриншота шагомера: картинка не сохраняется, число участник подтверждает сам. */
   app.post('/me/steps/recognize', { bodyLimit: 15 * 1024 * 1024, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     await requireMember(db, req.userId);
