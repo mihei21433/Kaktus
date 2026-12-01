@@ -6,6 +6,7 @@ import { ErrorBanner } from '@/components/error-banner';
 import { InstallHint } from '@/components/install-hint';
 import { LaunchScreen, useLaunchUpdate } from '@/components/launch-screen';
 import { NotificationRouter } from '@/components/notification-router';
+import { OfflineBanner } from '@/components/offline-banner';
 import { AppProvider, useApp } from '@/data/store';
 import { colors } from '@/theme';
 
@@ -22,6 +23,7 @@ function Root() {
     <>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
       <ErrorBanner />
+      <OfflineBanner />
       <UpdateBanner />
       <NotificationRouter />
       <InstallHint />

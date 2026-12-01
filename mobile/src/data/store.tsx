@@ -1,7 +1,7 @@
 /**
  * Состояние приложения.
- * С сервером: каждое действие сразу меняет экран (оптимистично) и уходит на сервер;
- * при ошибке показываем сообщение и перечитываем состояние с сервера.
+ * С сервером: каждое действие сразу меняет экран (оптимистично) и встаёт в очередь отправки (outbox.ts):
+ * без интернета отметки копятся на телефоне и уходят, когда появится связь.
  * Демо-режим: всё только на телефоне.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -10,6 +10,7 @@ import { AppState as RNAppState } from 'react-native';
 
 import { todayKey } from '@/lib/date';
 import * as api from './api';
+import * as outbox from './outbox';
 import { configureForegroundNotifications, registerForPush } from './push';
 import { buildDemoState } from './demo';
 import { CONSENT_VERSION } from './mock-server';
@@ -43,22 +44,38 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
   return useMemo(() => {
     const online = () => !get().demo && api.hasSession();
 
+    /** Отправить очередь; если сервер что-то отклонил — сообщить. true — очередь пуста. */
+    async function flushOutbox(): Promise<{ empty: boolean; rejected: boolean }> {
+      const r = await outbox.flush();
+      if (r.rejected.length) setError(r.rejected[r.rejected.length - 1]);
+      return { empty: r.left === 0, rejected: r.rejected.length > 0 };
+    }
+
     async function refresh() {
       if (!api.hasSession()) return;
+      // Сначала отправляем накопленное: иначе свежие данные сервера затёрли бы отметки, сделанные без связи
+      if (!(await flushOutbox()).empty) return;
       try {
         const server = await api.api<AppState>('GET', '/v1/me/state');
+        if (outbox.outboxStatus().pending) return; // пока грузили — появились новые отметки
         setState((s) => ({ ...server, consent: server.consent ?? s.consent, demo: false }));
       } catch (e) {
-        if (e instanceof api.ApiError && e.status !== 401) setError(e.message);
+        // нет связи — работаем с тем, что на телефоне; об этом говорит плашка «Нет связи»
+        if (e instanceof api.ApiError && e.status !== 401 && e.status !== 0) setError(e.message);
       }
     }
 
-    /** Отправить изменение на сервер; при ошибке — сообщение и откат через перечитывание. */
-    function sync(call: () => Promise<unknown>) {
+    /**
+     * Поставить изменение в очередь и сразу попробовать отправить.
+     * key: одинаковые ключи заменяют друг друга (важно последнее значение); по умолчанию — «метод + адрес»,
+     * для создания записей (POST) — каждое действие отдельно.
+     */
+    function sync(method: outbox.Op['method'], path: string, body?: unknown, key?: string, voice?: outbox.Op['voice']) {
       if (!online()) return;
-      call().catch((e: unknown) => {
-        setError(e instanceof api.ApiError ? e.message : 'Не удалось сохранить изменения');
-        void refresh();
+      const k = key ?? (method === 'POST' ? `${method} ${path} ${api.uuid()}` : `${method} ${path}`);
+      void outbox.enqueue({ key: k, method, path, body, voice }).then(async () => {
+        // сервер что-то отклонил — вернуть экран к данным сервера
+        if ((await flushOutbox()).rejected) void refresh();
       });
     }
 
@@ -80,6 +97,7 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
         return get();
       },
       async logout() {
+        await outbox.clearOutbox();
         await api.logout();
         setLoggedIn(false);
         setState(() => initialState());
@@ -91,11 +109,11 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
           ...s,
           consent: { version: CONSENT_VERSION, acceptedAt: new Date().toISOString(), aiTransfer: false },
         }));
-        sync(() => api.api('POST', '/v1/me/consent', { version: CONSENT_VERSION }));
+        sync('POST', '/v1/me/consent', { version: CONSENT_VERSION });
       },
       setAiTransfer(v: boolean) {
         setState((s) => (s.consent ? { ...s, consent: { ...s.consent, aiTransfer: v } } : s));
-        sync(() => api.api('PUT', '/v1/me/consent', { aiTransfer: v }));
+        sync('PUT', '/v1/me/consent', { aiTransfer: v });
       },
 
       /* --- Поток --- */
@@ -137,6 +155,7 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
       async leaveStream() {
         if (online()) {
           try {
+            await outbox.flush(); // сначала отправить отметки, сделанные без связи
             await api.api('POST', '/v1/me/leave');
           } catch (e) {
             setError(e instanceof api.ApiError ? e.message : 'Не удалось выйти из потока');
@@ -153,6 +172,7 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
             setError(e instanceof api.ApiError ? e.message : 'Не удалось удалить аккаунт');
             return false;
           }
+          await outbox.clearOutbox();
           await api.logout();
           setLoggedIn(false);
         }
@@ -177,11 +197,11 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
             completed: true,
           },
         }));
-        sync(() => api.api('PUT', '/v1/me/profile', p));
+        sync('PUT', '/v1/me/profile', p);
       },
       skipProfile() {
         setState((s) => ({ ...s, profile: { ...s.profile, completed: true } }));
-        sync(() => api.api('POST', '/v1/me/profile/skip'));
+        sync('POST', '/v1/me/profile/skip');
       },
 
       /* --- Задачи --- */
@@ -191,26 +211,24 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
           ...s,
           tasks: s.tasks.map((t) => (t.id === id ? { ...t, completions: { ...t.completions, [date]: done } } : t)),
         }));
-        sync(() => api.api('PUT', `/v1/me/tasks/${id}/completions/${date}`, { done }));
+        sync('PUT', `/v1/me/tasks/${id}/completions/${date}`, { done });
       },
       addTask(t: Omit<Task, 'id' | 'completions'>) {
         const task: Task = { ...t, id: api.uuid(), completions: {} };
         setState((s) => ({ ...s, tasks: [...s.tasks, task] }));
-        sync(() =>
-          api.api('POST', '/v1/me/tasks', {
-            id: task.id,
-            goalId: task.goalId,
-            text: task.text,
-            date: task.date,
-            repeatDaily: task.repeatDaily,
-            minValue: task.minValue,
-            unit: task.unit,
-          }),
-        );
+        sync('POST', '/v1/me/tasks', {
+          id: task.id,
+          goalId: task.goalId,
+          text: task.text,
+          date: task.date,
+          repeatDaily: task.repeatDaily,
+          minValue: task.minValue,
+          unit: task.unit,
+        });
       },
       deleteTask(id: string) {
         setState((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id || t.fromModerator) }));
-        sync(() => api.api('DELETE', `/v1/me/tasks/${id}`));
+        sync('DELETE', `/v1/me/tasks/${id}`);
       },
 
       /* --- Заявление --- */
@@ -220,25 +238,16 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
           ...s,
           statements: { ...s.statements, [date]: { text, sentAt: new Date().toISOString(), kind: 'text' } },
         }));
-        sync(() => api.api('PUT', `/v1/me/statements/${date}`, { text }));
+        sync('PUT', `/v1/me/statements/${date}`, { text }, `statement ${date}`);
       },
       /** Голосовое заявление: файл с телефона уходит на сервер (в демо — остаётся на телефоне). */
       async sendVoice(uri: string, durationSec: number, mimeType: string): Promise<boolean> {
         const date = todayKey();
         const sentAt = new Date().toISOString();
-        if (!online()) {
-          setState((s) => ({ ...s, statements: { ...s.statements, [date]: { text: '', kind: 'voice', sentAt, durationSec, localUri: uri } } }));
-          return true;
-        }
-        try {
-          const blob = await (await fetch(uri)).blob();
-          await api.upload(`/v1/me/statements/${date}/voice?duration=${durationSec}`, blob, mimeType);
-          setState((s) => ({ ...s, statements: { ...s.statements, [date]: { text: '', kind: 'voice', sentAt, durationSec } } }));
-          return true;
-        } catch (e) {
-          setError(e instanceof api.ApiError ? e.message : 'Не удалось отправить запись');
-          return false;
-        }
+        // Запись остаётся на телефоне (localUri), пока не уйдёт на сервер; без связи — ждёт в очереди
+        setState((s) => ({ ...s, statements: { ...s.statements, [date]: { text: '', kind: 'voice', sentAt, durationSec, localUri: uri } } }));
+        sync('PUT', `/v1/me/statements/${date}/voice?duration=${durationSec}`, undefined, `statement ${date}`, { uri, mime: mimeType });
+        return true;
       },
       clearStatement() {
         const date = todayKey();
@@ -247,25 +256,26 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
           delete statements[date];
           return { ...s, statements };
         });
-        sync(() => api.api('DELETE', `/v1/me/statements/${date}`));
+        sync('DELETE', `/v1/me/statements/${date}`, undefined, `statement ${date}`);
       },
 
       /* --- Шаги и нормативы --- */
       setSteps(count: number) {
         const date = todayKey();
         setState((s) => ({ ...s, steps: { ...s.steps, [date]: count } }));
-        sync(() => api.api('PUT', `/v1/me/steps/${date}`, { count }));
+        sync('PUT', `/v1/me/steps/${date}`, { count });
       },
       setFitness(normId: string, value: number) {
         const d = todayKey();
         setState((s) => ({ ...s, fitness: { ...s.fitness, [d]: { ...s.fitness[d], [normId]: value } } }));
-        sync(() => api.api('PUT', `/v1/me/fitness/${d}/${normId}`, { value }));
+        sync('PUT', `/v1/me/fitness/${d}/${normId}`, { value });
       },
 
       /* --- Цели --- */
       saveGoal(id: string, patch: Partial<Pick<Goal, 'result' | 'criteria' | 'splitWeekly' | 'title'>>) {
         setState((s) => ({ ...s, goals: s.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)) }));
-        sync(() => api.api('PUT', `/v1/me/goals/${id}`, patch));
+        // правки цели — частичные, поэтому не заменяют друг друга
+        sync('PUT', `/v1/me/goals/${id}`, patch, `goal ${id} ${api.uuid()}`);
       },
       createGoal(title: string, result: string) {
         const id = api.uuid();
@@ -273,18 +283,18 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
           ...s,
           goals: [...s.goals, { id, title, result, color: '#9AA6B2', hint: '', criteria: [], custom: true, splitWeekly: false }],
         }));
-        sync(() => api.api('POST', '/v1/me/goals', { id, title, result }));
+        sync('POST', '/v1/me/goals', { id, title, result });
         return id;
       },
       addInterim(g: { goalId: string; horizon: Horizon; text: string; target?: number; unit?: string }) {
         const id = api.uuid();
         setState((s) => ({ ...s, interim: [...s.interim, { ...g, id, progress: 0, startDate: todayKey() }] }));
-        sync(() => api.api('POST', '/v1/me/interim', { id, ...g }));
+        sync('POST', '/v1/me/interim', { id, ...g });
       },
       setInterimProgress(id: string, progress: number) {
         const value = Math.max(0, progress);
         setState((s) => ({ ...s, interim: s.interim.map((i) => (i.id === id ? { ...i, progress: value } : i)) }));
-        sync(() => api.api('PUT', `/v1/me/interim/${id}`, { progress: value }));
+        sync('PUT', `/v1/me/interim/${id}`, { progress: value });
       },
     };
   }, [setState, get, setError, setLoggedIn]);
@@ -367,6 +377,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (st === 'active' && api.hasSession() && !ref.current.demo) void actions.refresh();
     });
     return () => sub.remove();
+  }, [actions]);
+
+  // Без связи: пока в очереди что-то есть, пробуем отправить раз в 20 секунд
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const unsub = outbox.subscribe((st) => {
+      if (st.pending && !timer) {
+        timer = setInterval(() => {
+          if (RNAppState.currentState === 'active' && api.hasSession()) void actions.refresh();
+        }, 20_000);
+      } else if (!st.pending && timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    });
+    return () => {
+      unsub();
+      if (timer) clearInterval(timer);
+    };
   }, [actions]);
 
   const clearError = useCallback(() => setError(null), []);
