@@ -35,7 +35,7 @@ export type Stream = {
   /** Участник может создавать свои цели (по умолчанию — да) */
   allowCustomGoals?: boolean;
   /** Разделы, включённые модератором */
-  modules: { statements: boolean; steps: boolean; analyses: boolean; goals: boolean; ai: boolean };
+  modules: { statements: boolean; steps: boolean; analyses: boolean; goals: boolean; ai: boolean; rating?: boolean };
   reminders?: Reminders;
 };
 
@@ -149,3 +149,17 @@ export type AnalysesSummary = {
   index: number | null;
   targetIndex: number;
 };
+
+/** Рейтинг шагов недели (участник и команда). */
+export type RatingRow = { rank: number; membershipId: string; name: string; avatarUrl: string | null; total: number; avgPerDay: number; days: number; manual: boolean; isMe: boolean };
+export type Rating = {
+  week: { from: string; to: string; current: boolean };
+  total: number;
+  participants: number;
+  me: (RatingRow & { toNext: number }) | null;
+  hidden: boolean;
+  rows: RatingRow[];
+};
+
+/** Рейтинг включён в потоке (нужны шаги; модератор может выключить). */
+export const ratingOn = (s?: Stream | null) => !!s?.modules.steps && s.modules.rating !== false;

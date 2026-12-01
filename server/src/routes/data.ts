@@ -13,6 +13,7 @@ import { imageText, OcrError } from '../recognition/ocr.js';
 import { addDays, todayIn } from '../lib/time.js';
 import { parse, zDate, zId, zText } from '../lib/validate.js';
 import { requireMember } from '../membership.js';
+import { streamRating } from '../rating.js';
 
 const zCriteria = z.array(z.object({ id: z.string().min(1).max(40), text: zText(200).min(1), done: z.boolean() })).max(20);
 
@@ -186,6 +187,22 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
       [membership.id, date, b.count, b.source, b.source === 'health_connect' ? (b.origin ?? null) : null],
     );
     return { ok: true };
+  });
+
+  /** Рейтинг шагов потока за эту или прошлую неделю. */
+  app.get('/me/rating', async (req) => {
+    const { week } = parse(z.object({ week: z.enum(['current', 'previous']).default('current') }), req.query);
+    const { membership, stream } = await requireMember(db, req.userId);
+    const modules = (stream.modules ?? {}) as { steps?: boolean; rating?: boolean };
+    if (modules.steps === false || modules.rating === false) throw forbidden('Рейтинг выключен модератором');
+    return streamRating(db, stream, week, membership.id);
+  });
+
+  /** Скрыть себя из рейтинга (другие участники не видят, сам участник видит своё место). */
+  app.put('/me/rating-visibility', async (req) => {
+    const { hidden } = parse(z.object({ hidden: z.boolean() }), req.body);
+    await db.query('update users set hide_from_rating = $2 where id = $1', [req.userId, hidden]);
+    return { hidden };
   });
 
   /** Шаги со скриншота шагомера: картинка не сохраняется, число участник подтверждает сам. */
