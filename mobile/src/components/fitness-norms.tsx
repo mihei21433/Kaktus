@@ -1,4 +1,7 @@
-/** Физнормативы потока: название, единица и норма; у старых нормативов сохраняется id, чтобы не терять результаты. */
+/**
+ * Физнормативы потока. Первая строка — «Шаги в день» (порог шагов потока): её нельзя удалить или переименовать.
+ * Остальные — название, единица и норма; у старых нормативов сохраняется id, чтобы не терять результаты.
+ */
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 
@@ -23,24 +26,43 @@ const input = {
   borderColor: colors.border,
 } as const;
 
-export function FitnessNormsCard({ streamId, norms, onSaved }: { streamId: string; norms: FitnessNorm[]; onSaved: () => Promise<void> }) {
+const isSteps = (name: string) => /^шаг/i.test(name.trim());
+
+export function FitnessNormsCard({
+  streamId,
+  norms,
+  stepsThreshold,
+  onSaved,
+}: {
+  streamId: string;
+  norms: FitnessNorm[];
+  stepsThreshold: number;
+  onSaved: () => Promise<void>;
+}) {
   const { showError } = useApp();
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [steps, setSteps] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = rows ?? toRows(norms);
-  const dirty = rows !== null && JSON.stringify(rows) !== JSON.stringify(toRows(norms));
-  const valid = list.every((r) => r.name.trim() && Number(r.norm.replace(',', '.')) > 0);
+  const stepsValue = steps ?? String(stepsThreshold);
+  const normsDirty = rows !== null && JSON.stringify(rows) !== JSON.stringify(toRows(norms));
+  const stepsDirty = steps !== null && steps !== String(stepsThreshold);
+  const dirty = normsDirty || stepsDirty;
+  const valid = Number(stepsValue) > 0 && list.every((r) => r.name.trim() && !isSteps(r.name) && Number(r.norm.replace(',', '.')) > 0);
 
   const set = (i: number, patch: Partial<Row>) => setRows(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const save = async () => {
     setBusy(true);
     try {
-      await api('PUT', `/v1/mod/streams/${streamId}/norms`, {
-        norms: list.map((r) => ({ id: r.id, name: r.name.trim(), unit: r.unit.trim(), norm: Number(r.norm.replace(',', '.')) })),
-      });
+      if (stepsDirty) await api('PATCH', `/v1/mod/streams/${streamId}`, { stepsThreshold: Number(stepsValue) });
+      if (normsDirty)
+        await api('PUT', `/v1/mod/streams/${streamId}/norms`, {
+          norms: list.map((r) => ({ id: r.id, name: r.name.trim(), unit: r.unit.trim(), norm: Number(r.norm.replace(',', '.')) })),
+        });
       await onSaved();
       setRows(null);
+      setSteps(null);
     } catch (e) {
       showError(e instanceof ApiError ? e.message : 'Не удалось сохранить нормативы');
     } finally {
@@ -50,7 +72,27 @@ export function FitnessNormsCard({ streamId, norms, onSaved }: { streamId: strin
 
   return (
     <Card style={{ gap: 12 }}>
-      {list.length === 0 ? <Small>Нормативов нет — блок «Физнормативы» не входит в индекс здоровья.</Small> : null}
+      <View style={{ gap: 6 }}>
+        <View style={[input, { justifyContent: 'center', opacity: 0.85 }]}>
+          <Small color={colors.text} style={{ fontSize: 15 }}>
+            Шаги в день
+          </Small>
+        </View>
+        <View style={ui.row}>
+          <Small style={{ fontSize: 12 }}>Норма</Small>
+          <TextInput
+            value={stepsValue}
+            onChangeText={(v) => setSteps(v.replace(/\D/g, '').slice(0, 6))}
+            keyboardType="number-pad"
+            placeholder="10000"
+            placeholderTextColor={colors.textMuted}
+            style={[input, { width: 90, color: Number(stepsValue) > 0 ? colors.text : colors.red }]}
+          />
+          <View style={[input, { flex: 1, minWidth: 0, justifyContent: 'center' }]}>
+            <Small style={{ fontSize: 14 }}>шагов, каждый день</Small>
+          </View>
+        </View>
+      </View>
       {list.map((r, i) => (
         <View key={r.id ?? `new-${i}`} style={{ gap: 6 }}>
           <View style={ui.row}>
@@ -63,6 +105,11 @@ export function FitnessNormsCard({ streamId, norms, onSaved }: { streamId: strin
             />
             <LinkButton title="Удалить" color={colors.red} onPress={() => setRows(list.filter((_, j) => j !== i))} />
           </View>
+          {isSteps(r.name) ? (
+            <Small style={{ fontSize: 12 }} color={colors.red}>
+              Шаги уже есть первой строкой — удалите этот норматив.
+            </Small>
+          ) : null}
           <View style={ui.row}>
             <Small style={{ fontSize: 12 }}>Норма</Small>
             <TextInput
@@ -88,9 +135,18 @@ export function FitnessNormsCard({ streamId, norms, onSaved }: { streamId: strin
       ) : null}
       {dirty ? (
         <View style={ui.row}>
-          <Button title="Отменить" variant="secondary" small style={{ flex: 1 }} onPress={() => setRows(null)} />
           <Button
-            title={busy ? 'Сохраняем…' : valid ? 'Сохранить' : 'Заполните название и норму'}
+            title="Отменить"
+            variant="secondary"
+            small
+            style={{ flex: 1 }}
+            onPress={() => {
+              setRows(null);
+              setSteps(null);
+            }}
+          />
+          <Button
+            title={busy ? 'Сохраняем…' : valid ? 'Сохранить' : list.some((r) => isSteps(r.name)) ? 'Удалите лишние «Шаги»' : 'Заполните название и норму'}
             variant="blue"
             small
             style={{ flex: 2 }}
@@ -100,8 +156,9 @@ export function FitnessNormsCard({ streamId, norms, onSaved }: { streamId: strin
         </View>
       ) : null}
       <Small style={{ fontSize: 12 }}>
-        Участник вносит результат на экране «Шаги». Балл норматива — результат к норме (не больше 100%), он входит в индекс здоровья.
-        Если удалить норматив, уже внесённые результаты сохранятся, но в индексе он учитываться не будет.
+        Шаги участник отмечает каждый день: если меньше нормы, день помечается «шаги ниже нормы» — это видно в подсказках и в списке «Кому
+        написать». Остальные нормативы — проверки формы: участник вносит результат на экране «Шаги», балл — результат к норме (не больше
+        100%), он входит в индекс здоровья. Если удалить норматив, внесённые результаты сохранятся, но в индексе он учитываться не будет.
       </Small>
     </Card>
   );

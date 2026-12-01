@@ -208,6 +208,7 @@ describe('Нормы потока', () => {
     assert.equal((await call('PUT', `/v1/me/fitness/${today}/squats`, anna.accessToken, { value: 10 })).status, 404);
     assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, owner.accessToken, { norms: [{ name: '', unit: '', norm: 1 }] })).status, 400);
     assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, owner.accessToken, { norms: [{ name: 'Бег', unit: 'км', norm: 0 }] })).status, 400);
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, owner.accessToken, { norms: [{ name: 'Шаги', unit: 'раз', norm: 50 }] })).body.error, 'steps_norm');
   });
 
   it('нормы анализов: своя норма, выключенный показатель, нормы по полу', async () => {
