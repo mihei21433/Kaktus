@@ -8,7 +8,7 @@ import { LoadState } from '@/components/mod-ui';
 import { TeamCard } from '@/components/stream-team';
 import { TemplateCard } from '@/components/stream-template';
 import { api, ApiError } from '@/data/api';
-import { StreamRole, useQuery } from '@/data/mod';
+import { ROLE_LABEL, StreamRole, useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
 import { Stream, streamHorizons } from '@/data/types';
 import { Button, Caption, Card, Chip, ConfirmDialog, Header, RowLink, Screen, Small, Toggle, ui } from '@/ui';
@@ -77,13 +77,10 @@ export default function StreamSettingsScreen() {
                   })
                 }
               />
-              {data.myRole === 'owner' ? (
-                <Button title="Новый код" variant="secondary" small style={{ flex: 1 }} onPress={() => setNewCode(true)} />
-              ) : null}
+              <Button title="Новый код" variant="secondary" small style={{ flex: 1 }} onPress={() => setNewCode(true)} />
             </View>
           </Card>
-          {data.myRole === 'owner' ? (
-            <Card style={{ gap: 6 }}>
+          <Card style={{ gap: 6 }}>
             <View style={[ui.row, { justifyContent: 'space-between' }]}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.text, fontSize: 15 }}>Подтверждение заявок</Text>
@@ -91,20 +88,12 @@ export default function StreamSettingsScreen() {
               </View>
               <Toggle value={data.requireApproval} onChange={(v) => patch({ requireApproval: v })} />
             </View>
-              <Small style={{ fontSize: 12 }}>Новый участник получает пуш-уведомление о решении, а вы — о каждой новой заявке.</Small>
-            </Card>
-          ) : null}
+            <Small style={{ fontSize: 12 }}>Новый участник получает пуш-уведомление о решении, а команда — о каждой новой заявке.</Small>
+          </Card>
 
-          {data.myRole !== 'owner' ? (
-            <>
-              <Card borderColor="#5A4520" background={colors.orangeDim}>
-                <Small color={colors.text}>Программу, нормы, замеры и напоминания потока меняет владелец — {data.moderator}.</Small>
-              </Card>
-              <Caption>Команда модераторов</Caption>
-              <TeamCard streamId={id} />
-            </>
-          ) : (
-            <>
+          <Card style={{ paddingVertical: 10 }}>
+            <Small style={{ fontSize: 12 }}>Ваша роль в потоке: {ROLE_LABEL[data.myRole] ?? data.myRole}</Small>
+          </Card>
               <Caption>Программа</Caption>
               <Card>
                 <Small style={{ fontSize: 13 }} color={colors.text}>
@@ -202,13 +191,11 @@ export default function StreamSettingsScreen() {
             }}
           />
 
-              <Caption>Команда модераторов</Caption>
+              <Caption>Команда потока</Caption>
               <TeamCard streamId={id} />
 
               <Caption>Шаблон</Caption>
               <TemplateCard streamId={id} streamName={data.name} onApplied={reload} />
-            </>
-          )}
 
           <ConfirmDialog
             visible={!!turningOff}

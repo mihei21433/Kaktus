@@ -47,7 +47,7 @@ export async function createStream(
           JSON.stringify(DEFAULT_NORMS),
         ],
       );
-      await q.query(`insert into stream_moderators (stream_id, user_id, role) values ($1, $2, 'owner')`, [s.id, opts.ownerId]);
+      await q.query(`insert into stream_moderators (stream_id, user_id, role) values ($1, $2, 'coordinator')`, [s.id, opts.ownerId]);
       for (const [i, g] of DEFAULT_GOALS.entries()) {
         await q.query('insert into stream_goals (stream_id, title, color, hint, position) values ($1, $2, $3, $4, $5)', [
           s.id,

@@ -47,7 +47,7 @@ describe('Кабинет модератора', () => {
 
   it('модератор создаёт поток, участники подают заявки', async () => {
     mod = await login('+77010000000');
-    await db.query(`update users set is_moderator = true, name = 'Марина' where id = $1`, [mod.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer', name = 'Марина' where id = $1`, [mod.userId]);
     const s = await call('POST', '/v1/mod/streams', mod.accessToken, { name: 'Поток «Весна»' });
     streamId = s.body.id;
     code = s.body.code;

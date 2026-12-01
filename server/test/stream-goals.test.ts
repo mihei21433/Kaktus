@@ -51,7 +51,7 @@ describe('Глобальные цели потока', () => {
 
   it('по умолчанию четыре цели; участник видит их', async () => {
     owner = await login('+77095000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Весна', requireApproval: false });
     streamId = s.body.id;
     code = s.body.code;
@@ -122,9 +122,9 @@ describe('Глобальные цели потока', () => {
     const helper = await login('+77095000009');
     await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77095000009' });
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/goals`, helper.accessToken)).status, 200);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, helper.accessToken, { title: 'X', color: '#000000' })).status, 403);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, helper.accessToken, { title: 'X', color: '#000000' })).status, 200);
     const gid = (await call('GET', `/v1/mod/streams/${streamId}/goals`, owner.accessToken)).body.goals[0].id;
-    assert.equal((await call('PATCH', `/v1/mod/stream-goals/${gid}`, helper.accessToken, { enabled: false })).status, 403);
+    assert.equal((await call('PATCH', `/v1/mod/stream-goals/${gid}`, helper.accessToken, { enabled: false })).status, 200);
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, owner.accessToken, { title: 'X', color: 'red' })).status, 400);
   });
 });
@@ -132,7 +132,7 @@ describe('Глобальные цели потока', () => {
 describe('Сводная таблица индекса здоровья', () => {
   it('индекс по замерам, средний, не сдали, частые отклонения, напоминание', async () => {
     const owner = await login('+77096000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Индекс', requireApproval: false });
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date());
     const deadline = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date(Date.now() + 7 * 864e5));
@@ -175,7 +175,7 @@ describe('Выгрузка потока в Excel', () => {
   it('ссылка на 10 минут, файл с листами, запись в журналы, чужой поток недоступен', async () => {
     const ExcelJS = (await import('exceljs')).default;
     const owner = await login('+77097000000');
-    await db.query('update users set is_moderator = true where id = $1', [owner.userId]);
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Экспорт «Весна»', requireApproval: false });
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date());
     const u = await call('POST', '/v1/auth/join', undefined, { streamCode: s.body.code, firstName: 'Анна', lastName: 'Смирнова', phone: '87077770000', consentVersion: 'v1' });

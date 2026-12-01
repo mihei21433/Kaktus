@@ -9,7 +9,17 @@ import { Stream, StreamHorizon } from './types';
 
 export type MemberLabel = 'new' | 'on_plan' | 'behind' | 'no_reports';
 
-export type StreamRole = 'owner' | 'moderator';
+export type StreamRole = 'owner' | 'trainer' | 'coordinator' | 'moderator';
+export type TeamRole = 'coordinator' | 'moderator';
+
+export const ROLE_LABEL: Record<StreamRole, string> = { owner: 'Владелец', trainer: 'Тренер', coordinator: 'Координатор', moderator: 'Модератор' };
+const RANK: Record<StreamRole, number> = { owner: 4, trainer: 3, coordinator: 2, moderator: 1 };
+/** Убрать из команды и выдать новый код можно только тому, кто ниже по роли. */
+export const canManage = (me: StreamRole, other: StreamRole) => RANK[me] > RANK[other];
+/** Координаторов назначают владелец и тренеры; модераторов — все. */
+export const canAssignCoordinator = (me: StreamRole) => RANK[me] >= RANK.trainer;
+
+export type Trainer = { userId: string; name: string; contact: string | null; avatarUrl?: string | null; streams: number };
 
 export type StreamSummary = Stream & {
   myRole: StreamRole;

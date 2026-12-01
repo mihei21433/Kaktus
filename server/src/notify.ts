@@ -3,7 +3,7 @@ import type { Queryable } from './db/index.js';
 import type { Push } from './push.js';
 
 export async function notifyStreamModerators(q: Queryable, push: Push, streamId: string, title: string, body: string, data: Record<string, unknown>) {
-  const mods = await q.query<{ user_id: string }>('select user_id from stream_moderators where stream_id = $1', [streamId]);
+  const mods = await q.query<{ user_id: string }>('select user_id from stream_moderators where stream_id = $1 union select owner_id from streams where id = $1', [streamId]);
   for (const m of mods) await push.notifyUser(m.user_id, title, body, data);
 }
 

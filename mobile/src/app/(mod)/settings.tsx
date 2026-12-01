@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Avatar, LoadState } from '@/components/mod-ui';
-import { Overview, useQuery } from '@/data/mod';
+import { Overview, ROLE_LABEL, useQuery } from '@/data/mod';
 import { AppVersionRow } from '@/components/app-updates';
 import { useApp } from '@/data/store';
 import { Caption, Card, ConfirmDialog, Header, RowLink, Screen, Small } from '@/ui';
@@ -20,7 +20,7 @@ export default function ModSettingsScreen() {
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }} onPress={() => router.push('/account')}>
         <Avatar name={state.profile.name || '?'} size={48} uri={state.profile.avatarUrl} />
         <View style={{ flex: 1, gap: 2 }}>
-          <Caption>Аккаунт модератора</Caption>
+          <Caption>{account?.platformRole ? ROLE_LABEL[account.platformRole] : 'Аккаунт команды'}</Caption>
           <Text style={font.title}>{state.profile.name || 'Без имени'}</Text>
           {state.profile.phone || account?.phone || account?.email ? <Small>{state.profile.phone || account?.phone || account?.email}</Small> : null}
         </View>
@@ -32,11 +32,19 @@ export default function ModSettingsScreen() {
         <Card key={s.id} style={{ paddingVertical: 0 }}>
           <RowLink
             title={s.name}
-            subtitle={s.myRole === 'owner' ? 'правила, команда, нормы, код' : 'вы в команде · код и состав команды'}
+            subtitle={`${ROLE_LABEL[s.myRole] ?? 'Модератор'} · правила, команда, нормы, код`}
             onPress={() => router.push({ pathname: '/mod/stream-settings/[id]', params: { id: s.id } })}
           />
         </Card>
       ))}
+      {account?.platformRole === 'owner' ? (
+        <>
+          <Caption>Платформа</Caption>
+          <Card style={{ paddingVertical: 0 }}>
+            <RowLink title="Тренеры" subtitle="видят все потоки, создают потоки, назначают команду" onPress={() => router.push('/mod/trainers')} />
+          </Card>
+        </>
+      ) : null}
       <Card style={{ paddingVertical: 0 }}>
         <RowLink title="Код входа" subtitle="личный код для входа на другом телефоне, вместо SMS" onPress={() => router.push('/my-code')} />
         <RowLink title="Документы" subtitle="соглашение, политика, обязательство модератора" onPress={() => router.push('/consent-settings')} />

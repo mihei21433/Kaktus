@@ -35,6 +35,7 @@ type UserRow = {
   last_name: string;
   avatar_path: string | null;
   mod_terms_version: string | null;
+  platform_role: 'owner' | 'trainer' | null;
 };
 
 /** Полное состояние участника в формате мобильного приложения (AppState). */
@@ -44,7 +45,7 @@ export async function buildState(q: Queryable, userId: string) {
   const stream = m ? await loadStream(q, m.stream_id) : null;
 
   const state = {
-    account: { phone: u.phone, email: u.email, isModerator: u.is_moderator, loginCodeSetAt: u.login_code_set_at, modTermsVersion: u.mod_terms_version },
+    account: { phone: u.phone, email: u.email, isModerator: u.is_moderator, loginCodeSetAt: u.login_code_set_at, modTermsVersion: u.mod_terms_version, platformRole: u.platform_role },
     consent: u.consent_version
       ? { version: u.consent_version, acceptedAt: u.consent_accepted_at, aiTransfer: u.ai_transfer }
       : null,

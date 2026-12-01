@@ -5,6 +5,7 @@
  *   npm run admin -- streams
  *   npm run admin -- requests [код потока]
  *   npm run admin -- approve <id заявки> | reject <id заявки>
+ *   npm run admin -- set-role +77771234567 owner|trainer|none   (роль на всей платформе)
  *   npm run admin -- login-code +77771234567   (новый код входа; можно имя: login-code "Марина")
  */
 import { mkdir } from 'node:fs/promises';
@@ -49,6 +50,14 @@ try {
       await db.query(`update users set is_moderator = true, name = coalesce(nullif($2, ''), name) where id = $1`, [id, name ?? '']);
       console.log(`Готово: ${contact} — модератор`);
       await printLoginCode(id, contact);
+      break;
+    }
+    case 'set-role': {
+      const [contact, role] = args;
+      if (!contact || !['owner', 'trainer', 'none'].includes(role ?? '')) throw new Error('Пример: set-role +77771234567 trainer   (owner | trainer | none)');
+      const id = await findOrCreateUser(db, contact);
+      await db.query('update users set platform_role = $2::text, is_moderator = is_moderator or $2::text is not null where id = $1', [id, role === 'none' ? null : role]);
+      console.log(`Готово: ${contact} — ${role === 'owner' ? 'владелец' : role === 'trainer' ? 'тренер' : 'без роли на платформе'}`);
       break;
     }
     case 'login-code': {

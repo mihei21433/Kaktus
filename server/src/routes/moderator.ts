@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { requireModerator, requireOwner, requireStreamAccess, streamRole } from '../access.js';
+import { canAssign, canManage, myRoleSql, platformRole, RANK, requireModerator, requireOwner, requirePlatformStaff, requireStreamAccess, streamRole, type StreamRole, visibleStream } from '../access.js';
 import type { Deps } from '../context.js';
 import type { Queryable } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
@@ -48,6 +48,7 @@ const PUSH_TEXT: Partial<Record<Decision, [string, string]>> = {
 export async function moderatorRoutes(app: FastifyInstance, { db, push, files, auth }: Deps) {
   app.post('/mod/streams', async (req) => {
     await requireModerator(db, req.userId);
+    await requirePlatformStaff(db, req.userId);
     const b = parse(
       z.object({
         name: zText(80).min(1),
@@ -73,10 +74,10 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
   app.get('/mod/streams', async (req) => {
     await requireModerator(db, req.userId);
     const rows = await db.query<StreamRow & { members: number; pending: number; my_role: string }>(
-      `${STREAM_SELECT.replace('from streams s', `, sm.role as my_role, (select count(*)::int from memberships m where m.stream_id = s.id and m.status in ('approved','blocked')) as members,
+      `${STREAM_SELECT.replace('from streams s', `, ${myRoleSql('$1')} as my_role, (select count(*)::int from memberships m where m.stream_id = s.id and m.status in ('approved','blocked')) as members,
          (select count(*)::int from memberships m where m.stream_id = s.id and m.status = 'pending') as pending
        from streams s`)}
-       join stream_moderators sm on sm.stream_id = s.id and sm.user_id = $1
+       where ${visibleStream('$1')}
        order by s.created_at desc`,
       [req.userId],
     );
@@ -116,8 +117,8 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
 
   const modStreams = (userId: string) =>
     db.query<StreamRow & { require_approval: boolean; created_at: Date; my_role: string }>(
-      `${STREAM_SELECT.replace('from streams s', ', s.created_at, sm.role as my_role from streams s')}
-       join stream_moderators sm on sm.stream_id = s.id and sm.user_id = $1
+      `${STREAM_SELECT.replace('from streams s', `, s.created_at, ${myRoleSql('$1')} as my_role from streams s`)}
+       where ${visibleStream('$1')}
        order by s.created_at desc`,
       [userId],
     );
@@ -161,8 +162,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     const rows = await db.query<{ id: string; status: string; requested_at: Date; decided_at: Date | null; name: string; phone: string | null; email: string | null; avatar_path: string | null; stream_name: string; stream_code: string }>(
       `select m.id, m.status, m.requested_at, m.decided_at, u.name, coalesce(u.contact_phone, u.phone) as phone, u.email, u.avatar_path, s.name as stream_name, s.code as stream_code
        from memberships m join users u on u.id = m.user_id join streams s on s.id = m.stream_id
-       join stream_moderators sm on sm.stream_id = s.id and sm.user_id = $1
-       where m.status = $2 order by coalesce(m.decided_at, m.requested_at) desc limit 200`,
+       where ${visibleStream('$1')} and m.status = $2 order by coalesce(m.decided_at, m.requested_at) desc limit 200`,
       [req.userId, status],
     );
     return rows.map((r) => ({
@@ -367,7 +367,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       }),
       req.body,
     );
-    await requireOwner(db, req.userId, id);
+    const myRole = await requireOwner(db, req.userId, id);
     await db.query(
       `update streams set
          name = coalesce($2, name),
@@ -390,7 +390,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       ],
     );
     const [s] = await db.query<StreamRow & { require_approval: boolean }>(`${STREAM_SELECT} where s.id = $1`, [id]);
-    return { ...streamView(s), requireApproval: s.require_approval, myRole: 'owner' };
+    return { ...streamView(s), requireApproval: s.require_approval, myRole };
   });
 
   app.post('/mod/streams/:id/new-code', async (req) => {
@@ -443,13 +443,24 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
 
   /* ---------- Команда модераторов ---------- */
 
+  /** Роль человека в команде потока: платформенная роль важнее роли в потоке. */
+  async function memberRole(streamId: string, userId: string): Promise<StreamRole | null> {
+    const [r] = await db.query<{ role: StreamRole }>(
+      `select coalesce(u.platform_role, sm.role) as role from stream_moderators sm join users u on u.id = sm.user_id
+       where sm.stream_id = $1 and sm.user_id = $2`,
+      [streamId, userId],
+    );
+    return r?.role ?? null;
+  }
+
   async function team(streamId: string, me: string) {
-    const rows = await db.query<{ user_id: string; role: 'owner' | 'moderator'; name: string; phone: string | null; email: string | null; avatar_path: string | null; added_at: Date }>(
-      `select sm.user_id, sm.role, u.name, coalesce(u.contact_phone, u.phone) as phone, u.email, u.avatar_path, sm.added_at
+    const rows = await db.query<{ user_id: string; role: StreamRole; name: string; phone: string | null; email: string | null; avatar_path: string | null; added_at: Date }>(
+      `select sm.user_id, coalesce(u.platform_role, sm.role) as role, u.name, coalesce(u.contact_phone, u.phone) as phone, u.email, u.avatar_path, sm.added_at
        from stream_moderators sm join users u on u.id = sm.user_id
-       where sm.stream_id = $1 order by sm.role = 'owner' desc, sm.added_at`,
+       where sm.stream_id = $1`,
       [streamId],
     );
+    rows.sort((a, b) => RANK[b.role] - RANK[a.role] || a.added_at.getTime() - b.added_at.getTime());
     return rows.map((r) => ({
       userId: r.user_id,
       role: r.role,
@@ -472,9 +483,13 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
   app.post('/mod/streams/:id/team', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
     await requireModerator(db, req.userId);
     const { id } = parse(z.object({ id: zId }), req.params);
-    const b = parse(z.object({ name: zText(80).optional(), contact: zText(254).optional() }), req.body);
-    if (!b.contact?.trim() && !b.name?.trim()) throw badRequest('no_name', 'Укажите имя модератора');
-    await requireOwner(db, req.userId, id);
+    const b = parse(
+      z.object({ name: zText(80).optional(), contact: zText(254).optional(), role: z.enum(['coordinator', 'moderator']).default('moderator') }),
+      req.body,
+    );
+    if (!b.contact?.trim() && !b.name?.trim()) throw badRequest('no_name', 'Укажите имя');
+    const myRole = await streamRole(db, req.userId, id);
+    if (!canAssign(myRole, b.role)) throw forbidden('Координатора назначают владелец и тренеры');
     const added = await db.tx(async (q) => {
       let userId: string;
       let loginCode: string | null = null;
@@ -490,11 +505,12 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       } else {
         ({ userId, loginCode } = await auth.createCodeUser(q, { name: b.name!.trim(), isModerator: true }));
       }
-      await q.query(`insert into stream_moderators (stream_id, user_id, role, added_by) values ($1, $2, 'moderator', $3)`, [id, userId, req.userId]);
+      await q.query(`insert into stream_moderators (stream_id, user_id, role, added_by) values ($1, $2, $3, $4)`, [id, userId, b.role, req.userId]);
       return { userId, loginCode };
     });
     const [s] = await db.query<{ name: string }>('select name from streams where id = $1', [id]);
-    await push.notifyUser(added.userId, 'Вы в команде модераторов', `Вас добавили модератором потока «${s.name}»`, { type: 'team' });
+    const label = b.role === 'coordinator' ? 'координатором' : 'модератором';
+    await push.notifyUser(added.userId, 'Вы в команде потока', `Вас добавили ${label} потока «${s.name}»`, { type: 'team' });
     return { members: await team(id, req.userId), loginCode: added.loginCode };
   });
 
@@ -502,10 +518,11 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
   app.post('/mod/streams/:id/team/:userId/login-code', async (req) => {
     await requireModerator(db, req.userId);
     const p = parse(z.object({ id: zId, userId: zId }), req.params);
-    await requireOwner(db, req.userId, p.id);
-    const [t] = await db.query('select 1 from stream_moderators where stream_id = $1 and user_id = $2', [p.id, p.userId]);
-    if (!t) throw notFound('Модератора нет в команде');
+    const myRole = await streamRole(db, req.userId, p.id);
     if (p.userId === req.userId) throw badRequest('self', 'Свой код меняйте в «Настройки → Код входа»');
+    const target = await memberRole(p.id, p.userId);
+    if (!target) throw notFound('Модератора нет в команде');
+    if (!canManage(myRole, target)) throw forbidden('Новый код можно выдать только тому, кто ниже вас по роли');
     return { loginCode: await db.tx((q) => auth.setLoginCode(q, p.userId, { revokeSessions: true })) };
   });
 
@@ -522,11 +539,77 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     await requireModerator(db, req.userId);
     const p = parse(z.object({ id: zId, userId: zId }), req.params);
     const myRole = await streamRole(db, req.userId, p.id);
-    if (p.userId !== req.userId && myRole !== 'owner') throw forbidden('Это может только владелец потока');
-    const [target] = await db.query<{ role: string }>('select role from stream_moderators where stream_id = $1 and user_id = $2', [p.id, p.userId]);
+    const target = await memberRole(p.id, p.userId);
     if (!target) throw notFound('Модератора нет в команде');
-    if (target.role === 'owner') throw conflict('owner', 'Владельца потока убрать нельзя');
+    if (p.userId !== req.userId && !canManage(myRole, target)) throw forbidden('Убрать можно только того, кто ниже вас по роли');
     await db.query('delete from stream_moderators where stream_id = $1 and user_id = $2', [p.id, p.userId]);
     return { ok: true };
+  });
+
+  /* ---------- Тренеры платформы (назначает только владелец) ---------- */
+
+  async function requirePlatformOwner(userId: string) {
+    await requireModerator(db, userId);
+    if ((await platformRole(db, userId)) !== 'owner') throw forbidden('Тренеров назначает только владелец');
+  }
+
+  async function trainers() {
+    const rows = await db.query<{ id: string; name: string; phone: string | null; email: string | null; avatar_path: string | null; streams: number }>(
+      `select u.id, u.name, coalesce(u.contact_phone, u.phone) as phone, u.email, u.avatar_path,
+              (select count(*)::int from streams s where s.owner_id = u.id) as streams
+       from users u where u.platform_role = 'trainer' order by u.name`,
+    );
+    return rows.map((r) => ({ userId: r.id, name: r.name || r.phone || r.email || 'Тренер', contact: r.phone ?? r.email, avatarUrl: avatarUrl(r.avatar_path), streams: r.streams }));
+  }
+
+  app.get('/mod/trainers', async (req) => {
+    await requirePlatformOwner(req.userId);
+    return { trainers: await trainers() };
+  });
+
+  /** Назначить тренера: новый человек по имени (вход по личному коду) или существующий по телефону/почте. */
+  app.post('/mod/trainers', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    await requirePlatformOwner(req.userId);
+    const b = parse(z.object({ name: zText(80).optional(), contact: zText(254).optional() }), req.body);
+    if (!b.contact?.trim() && !b.name?.trim()) throw badRequest('no_name', 'Укажите имя тренера');
+    const added = await db.tx(async (q) => {
+      let userId: string;
+      let loginCode: string | null = null;
+      if (b.contact?.trim()) {
+        userId = await findOrCreateUser(q, b.contact);
+        const [u] = await q.query<{ platform_role: string | null; login_code_hash: string | null }>('select platform_role, login_code_hash from users where id = $1', [userId]);
+        if (u.platform_role === 'owner') throw conflict('is_owner', 'Это владелец платформы');
+        if (u.platform_role === 'trainer') throw conflict('already_trainer', 'Этот человек уже тренер');
+        const [member] = await q.query(`select 1 from memberships where user_id = $1 and status in ('pending', 'approved', 'blocked')`, [userId]);
+        if (member) throw conflict('is_participant', 'Этот человек сейчас участник потока. Тренером он сможет стать, когда выйдет из потока');
+        if (!u.login_code_hash) loginCode = await auth.setLoginCode(q, userId);
+      } else {
+        ({ userId, loginCode } = await auth.createCodeUser(q, { name: b.name!.trim(), isModerator: true }));
+      }
+      await q.query(
+        `update users set is_moderator = true, platform_role = 'trainer', name = case when name = '' then coalesce($2, '') else name end where id = $1`,
+        [userId, b.name?.trim() || null],
+      );
+      return { userId, loginCode };
+    });
+    await push.notifyUser(added.userId, 'Вы тренер', 'Вам открыт доступ ко всем потокам «Кактуса»', { type: 'team' });
+    return { trainers: await trainers(), loginCode: added.loginCode };
+  });
+
+  /** Новый код входа тренеру. */
+  app.post('/mod/trainers/:userId/login-code', async (req) => {
+    await requirePlatformOwner(req.userId);
+    const { userId } = parse(z.object({ userId: zId }), req.params);
+    if ((await platformRole(db, userId)) !== 'trainer') throw notFound('Тренер не найден');
+    return { loginCode: await db.tx((q) => auth.setLoginCode(q, userId, { revokeSessions: true })) };
+  });
+
+  /** Снять роль тренера. Потоки, которые он создал, остаются; в них он остаётся координатором. */
+  app.delete('/mod/trainers/:userId', async (req) => {
+    await requirePlatformOwner(req.userId);
+    const { userId } = parse(z.object({ userId: zId }), req.params);
+    const [r] = await db.query(`update users set platform_role = null where id = $1 and platform_role = 'trainer' returning id`, [userId]);
+    if (!r) throw notFound('Тренер не найден');
+    return { trainers: await trainers() };
   });
 }

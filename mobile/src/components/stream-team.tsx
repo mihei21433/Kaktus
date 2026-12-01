@@ -1,4 +1,7 @@
-/** Команда модераторов потока: владелец добавляет по имени (вход по личному коду), выдаёт новые коды и убирает; модератор может выйти сам. */
+/**
+ * Команда потока. Тренер и владелец назначают координаторов и модераторов, координатор и модератор — модераторов.
+ * Убрать или выдать новый код можно только тому, кто ниже по роли; выйти из команды может каждый.
+ */
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -6,9 +9,9 @@ import { Text, View } from 'react-native';
 import { CodeDialog } from '@/components/code-box';
 import { Avatar } from '@/components/mod-ui';
 import { api, ApiError } from '@/data/api';
-import { Team, TeamMember, useQuery } from '@/data/mod';
+import { canAssignCoordinator, canManage, ROLE_LABEL, Team, TeamMember, TeamRole, useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
-import { Button, Card, ConfirmDialog, Field, LinkButton, Small, Tag, ui } from '@/ui';
+import { Button, Card, Chip, ConfirmDialog, Field, LinkButton, Small, Tag, ui } from '@/ui';
 import { colors } from '@/theme';
 
 export function TeamCard({ streamId }: { streamId: string }) {
@@ -21,7 +24,8 @@ export function TeamCard({ streamId }: { streamId: string }) {
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [issued, setIssued] = useState<{ name: string; code: string } | null>(null);
   const [reissue, setReissue] = useState<TeamMember | null>(null);
-  const owner = data?.myRole === 'owner';
+  const [role, setRole] = useState<TeamRole>('moderator');
+  const myRole = data?.myRole;
 
   const invite = async () => {
     setBusy(true);
@@ -30,6 +34,7 @@ export function TeamCard({ streamId }: { streamId: string }) {
       const r = await api<{ loginCode: string | null }>('POST', `/v1/mod/streams/${streamId}/team`, {
         name: name.trim() || undefined,
         contact: contact.trim() || undefined,
+        role,
       });
       if (r.loginCode) setIssued({ name: name.trim() || contact.trim(), code: r.loginCode });
       setContact('');
@@ -73,24 +78,29 @@ export function TeamCard({ streamId }: { streamId: string }) {
             </Text>
             {m.contact && m.contact !== m.name ? <Small style={{ fontSize: 12 }}>{m.contact}</Small> : null}
           </View>
-          {m.role === 'owner' ? (
-            <Tag label="Владелец" color={colors.blue} />
-          ) : owner ? (
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <LinkButton title="Код" color={colors.blue} onPress={() => setReissue(m)} />
-              <LinkButton title="Убрать" color={colors.red} onPress={() => setRemoving(m)} />
-            </View>
-          ) : m.isMe ? (
-            <LinkButton title="Выйти" color={colors.red} onPress={() => setRemoving(m)} />
-          ) : (
-            <Tag label="Модератор" color={colors.textSecondary} />
-          )}
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <Tag label={ROLE_LABEL[m.role] ?? 'Модератор'} color={m.role === 'moderator' ? colors.textSecondary : colors.blue} />
+            {m.isMe ? (
+              <LinkButton title="Выйти" color={colors.red} onPress={() => setRemoving(m)} />
+            ) : myRole && canManage(myRole, m.role) ? (
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <LinkButton title="Код" color={colors.blue} onPress={() => setReissue(m)} />
+                <LinkButton title="Убрать" color={colors.red} onPress={() => setRemoving(m)} />
+              </View>
+            ) : null}
+          </View>
         </View>
       ))}
 
-      {owner ? (
+      {myRole ? (
         <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 }}>
-          <Text style={{ color: colors.text, fontSize: 15 }}>Добавить модератора</Text>
+          <Text style={{ color: colors.text, fontSize: 15 }}>Добавить в команду</Text>
+          {canAssignCoordinator(myRole) ? (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Chip label="Модератор" selected={role === 'moderator'} color={colors.blue} onPress={() => setRole('moderator')} />
+              <Chip label="Координатор" selected={role === 'coordinator'} color={colors.blue} onPress={() => setRole('coordinator')} />
+            </View>
+          ) : null}
           <Field
             value={name}
             onChangeText={(v) => {
@@ -112,20 +122,20 @@ export function TeamCard({ streamId }: { streamId: string }) {
             focusColor={colors.blue}
           />
           {error ? <Text style={{ color: colors.red, fontSize: 13 }}>{error}</Text> : null}
-          <Button title={busy ? 'Добавляем…' : 'Добавить в команду'} variant="blue" small disabled={(!name.trim() && contact.trim().length < 5) || busy} onPress={invite} />
+          <Button title={busy ? 'Добавляем…' : 'Добавить'} variant="blue" small disabled={(!name.trim() && contact.trim().length < 5) || busy} onPress={invite} />
         </View>
       ) : null}
 
       <Small style={{ fontSize: 12 }}>
-        Новый модератор получит личный код входа — передайте его. Он одобряет заявки, видит участников и их данные — в том числе
-        анализы, — ставит задачи и делает рассылки. Каждый его просмотр данных о здоровье попадает в журнал, который видит участник.
-        Настройки, нормы, код и команду меняет только владелец.
+        Новый человек получит личный код входа — передайте его. Все в команде работают с потоком полностью: заявки, рассылки,
+        досье, задачи, анализы, Excel и настройки. Каждый просмотр данных о здоровье попадает в журнал, который видит участник.
+        Координатор — старший в потоке: назначает и убирает модераторов. Координаторов назначают тренеры и владелец.
       </Small>
 
       <ConfirmDialog
         visible={!!reissue}
         title={`Новый код входа: ${reissue?.name ?? ''}?`}
-        message="Старый код перестанет работать, а модератор выйдет из аккаунта на всех телефонах."
+        message="Старый код перестанет работать, а человек выйдет из аккаунта на всех телефонах."
         confirmLabel="Выдать код"
         destructive={false}
         onCancel={() => setReissue(null)}
@@ -138,8 +148,8 @@ export function TeamCard({ streamId }: { streamId: string }) {
       <CodeDialog
         code={issued?.code ?? null}
         title={`Код входа: ${issued?.name ?? ''}`}
-        text="Передайте код модератору. Он введёт его в приложении: «Уже есть аккаунт — войти по коду»."
-        shareText={`Ваш код входа в «Кактус» (модератор): ${issued?.code}. Откройте приложение → «Уже есть аккаунт — войти по коду».`}
+        text="Передайте код. Его вводят в приложении: «Уже есть аккаунт — войти по коду»."
+        shareText={`Ваш код входа в «Кактус» (команда потока): ${issued?.code}. Откройте приложение → «Уже есть аккаунт — войти по коду».`}
         onClose={() => setIssued(null)}
       />
       <ConfirmDialog
@@ -147,8 +157,8 @@ export function TeamCard({ streamId }: { streamId: string }) {
         title={removing?.isMe ? 'Выйти из команды потока?' : `Убрать ${removing?.name ?? ''} из команды?`}
         message={
           removing?.isMe
-            ? 'Поток пропадёт из вашего кабинета. Вернуть вас может владелец потока.'
-            : 'Модератор потеряет доступ к потоку и данным участников. Его прошлые задачи и рассылки останутся.'
+            ? 'Поток пропадёт из вашего кабинета. Вернуть вас может кто-то из команды.'
+            : 'Человек потеряет доступ к потоку и данным участников. Прошлые задачи и рассылки останутся.'
         }
         confirmLabel={removing?.isMe ? 'Выйти' : 'Убрать'}
         onCancel={() => setRemoving(null)}
