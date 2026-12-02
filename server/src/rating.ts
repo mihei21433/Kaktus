@@ -46,7 +46,7 @@ export async function streamRating(q: Queryable, stream: { id: string; timezone:
   }>(
     `select m.id, u.first_name, u.last_name, u.name, u.avatar_path,
             coalesce(sum(s.count), 0)::int as total, count(s.date)::int as days,
-            coalesce(bool_or(s.source <> 'health_connect'), false) as manual
+            coalesce(bool_or(s.source not in ('health_connect', 'apple_health')), false) as manual
      from memberships m join users u on u.id = m.user_id
      left join steps s on s.membership_id = m.id and s.date between $2 and $3
      where m.stream_id = $1 and m.status = 'approved'
