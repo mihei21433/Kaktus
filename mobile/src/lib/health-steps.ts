@@ -171,6 +171,25 @@ export async function readPhoneSteps(dates: string[]): Promise<Record<string, Da
   return pickBest(dates, byDay);
 }
 
+/**
+ * Android: есть ли в Health Connect хоть какие-то шаги за последние 7 дней.
+ * Нет — значит, Samsung Health (или другое приложение) ещё не передаёт туда шаги.
+ */
+export async function phoneHasStepsData(): Promise<boolean> {
+  if (hk) return true; // на iPhone шаги пишет сам телефон
+  if (!hc || !(await init())) return false;
+  try {
+    const now = new Date();
+    const page = await hc.readRecords('Steps', {
+      timeRangeFilter: { operator: 'between', startTime: new Date(now.getTime() - 7 * 86400000).toISOString(), endTime: now.toISOString() },
+      pageSize: 1,
+    });
+    return page.records.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Даты для досылки: сегодня и 6 предыдущих дней, но не раньше вступления в поток. */
 export function syncDates(today: string, since?: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(today, -i)).filter((d) => !since || d >= since);

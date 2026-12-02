@@ -1,7 +1,7 @@
 /** Шаги из телефона: подключение (Android — Health Connect, iPhone — «Здоровье») и состояние синхронизации. */
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Text, View } from 'react-native';
 
 import { useApp } from '@/data/store';
 import { formatNumber, todayKey } from '@/lib/date';
@@ -10,6 +10,7 @@ import {
   openHealthConnectInStore,
   openHealthConnectSettings,
   PHONE_STEPS_IOS,
+  phoneHasStepsData,
   phoneStepsStatus,
   type PhoneStepsStatus,
 } from '@/lib/health-steps';
@@ -21,14 +22,29 @@ export function PhoneStepsCard() {
   const [status, setStatus] = useState<PhoneStepsStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
+  // Android: Кактус подключён, но в Health Connect нет ни одного шага — Samsung Health ещё не передаёт их
+  const [noData, setNoData] = useState(false);
   const today = todayKey();
   const steps = state.steps[today];
   const source = state.stepsSource?.[today];
 
   const check = useCallback(() => {
-    void phoneStepsStatus().then(setStatus);
-  }, []);
+    void phoneStepsStatus().then(async (st) => {
+      setStatus(st);
+      if (st !== 'connected' || PHONE_STEPS_IOS) return setNoData(false);
+      const has = await phoneHasStepsData();
+      setNoData(!has);
+      if (has) await actions.syncPhoneSteps();
+    });
+  }, [actions]);
   useFocusEffect(check);
+  // вернулись из настроек Health Connect / Samsung Health — проверяем сразу
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') check();
+    });
+    return () => sub.remove();
+  }, [check]);
 
   const connect = async () => {
     setBusy(true);
@@ -85,6 +101,30 @@ export function PhoneStepsCard() {
             <LinkButton title={PHONE_STEPS_IOS ? 'Открыть «Здоровье»' : 'Открыть настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
           </>
         ) : null}
+      </Card>
+    );
+  }
+
+  if (noData) {
+    return (
+      <Card style={{ gap: 10 }}>
+        <Small style={{ fontSize: 12 }} color={colors.green}>
+          ✓ Шаг 1 из 2: «Кактус» подключён
+        </Small>
+        <Text style={font.title}>Шаг 2: разрешите Samsung Health передавать шаги</Text>
+        <Small color={colors.text}>
+          Шагов в телефоне пока не видно — значит, Samsung Health ещё не отдаёт их в Health Connect. Это одна галочка:
+        </Small>
+        <Small color={colors.text}>
+          1. Нажмите кнопку ниже — откроется Health Connect.{'\n'}2. «Разрешения приложений» → «Samsung Health».{'\n'}3. Включите «Шаги» (или «Разрешить
+          все») и вернитесь сюда — проверим сами.
+        </Small>
+        <Button title="Открыть Health Connect" onPress={openHealthConnectSettings} />
+        <Small style={{ fontSize: 12 }}>
+          Не нашли Samsung Health в списке? Откройте Samsung Health → ≡ (или ⋮) → Настройки → Health Connect и разрешите шаги. Если у вас Google Fit, Mi
+          Fitness или браслет — включите шаги для него точно так же.
+        </Small>
+        <LinkButton title={busy ? 'Проверяем…' : 'Я разрешил — проверить'} onPress={check} />
       </Card>
     );
   }
