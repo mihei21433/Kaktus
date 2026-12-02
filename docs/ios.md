@@ -43,7 +43,7 @@
 5. **Приложение в App Store Connect.** My Apps → «+» → New App: iOS, имя «Кактус» (если занято —
    «Кактус — Vector»), язык «Русский», Bundle ID `app.kaktus.mobile`, SKU `kaktus`.
    В карточке приложения: App Information → **Apple ID** (число) — это не секрет.
-6. **Переменная GitHub.** Settings → Secrets and variables → Actions → вкладка **Variables** →
+6. **Номер приложения** (уже вписан: `6841969410`) — `mobile/eas.json` → `submit.production.ios.ascAppId`; было в переменной GitHub
    `ASC_APP_ID` = это число. Дальше каждая «Сборка iPhone» сама отправляет сборку в TestFlight.
 
 ### TestFlight

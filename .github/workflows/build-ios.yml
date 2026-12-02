@@ -1,6 +1,6 @@
 # Сборка для iPhone и отправка в TestFlight. Запускается вручную: Actions → «Сборка iPhone» → Run workflow.
 # Нужны секреты: EXPO_TOKEN, ASC_API_KEY (содержимое .p8), ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID
-# и переменная ASC_APP_ID (Apple ID приложения в App Store Connect). Подробно — docs/ios.md.
+# Apple ID приложения в App Store Connect — mobile/eas.json → submit.production.ios.ascAppId. Подробно — docs/ios.md.
 name: Сборка iPhone
 
 on:
@@ -10,6 +10,10 @@ on:
         description: 'Отправить в TestFlight после сборки'
         type: boolean
         default: true
+      build_id:
+        description: 'Не собирать заново — отправить в TestFlight готовую сборку с этим ID'
+        type: string
+        default: ''
 
 concurrency:
   group: build-ios
@@ -39,6 +43,7 @@ jobs:
           for v in EXPO_TOKEN ASC_API_KEY ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
           [ -z "$missing" ] || { echo "::error::Нет секретов:$missing (Settings → Secrets and variables → Actions; см. docs/ios.md)"; exit 1; }
       - name: Собрать на серверах Expo
+        if: inputs.build_id == ''
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -71,20 +76,18 @@ jobs:
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
           EAS_NO_VCS: '1'
+          GIVEN_BUILD_ID: ${{ inputs.build_id }}
           EAS_PROJECT_ROOT: ${{ github.workspace }}/mobile
         run: |
-          if [ -z "$ASC_APP_ID" ]; then
-            echo "::warning::Нет переменной ASC_APP_ID — сборка готова, но в TestFlight не отправлена. Создайте приложение в App Store Connect и добавьте его Apple ID (docs/ios.md)."
-            exit 0
-          fi
+          [ -n "$GIVEN_BUILD_ID" ] && BUILD_ID="$GIVEN_BUILD_ID"
           printf '%s' "$ASC_API_KEY" > "$RUNNER_TEMP/asc.p8"
-          # данные для отправки дописываются только на время сборки — в репозитории их нет
+          # ключ App Store Connect дописывается только на время отправки — в репозитории его нет
           node -e '
             const f = "eas.json", c = JSON.parse(require("fs").readFileSync(f, "utf8"));
-            c.submit.production.ios = { ascAppId: process.env.ASC_APP_ID, ascApiKeyPath: process.env.RUNNER_TEMP + "/asc.p8", ascApiKeyIssuerId: process.env.ASC_ISSUER_ID, ascApiKeyId: process.env.ASC_KEY_ID };
+            Object.assign(c.submit.production.ios, { ascApiKeyPath: process.env.RUNNER_TEMP + "/asc.p8", ascApiKeyIssuerId: process.env.ASC_ISSUER_ID, ascApiKeyId: process.env.ASC_KEY_ID });
             require("fs").writeFileSync(f, JSON.stringify(c, null, 2));
           '
+          npm ci
           npx eas-cli@latest submit --platform ios --profile production --id "$BUILD_ID" --non-interactive --wait
           echo "- Отправлено в TestFlight: через 10–30 минут сборка появится в App Store Connect → TestFlight" >> "$GITHUB_STEP_SUMMARY"
