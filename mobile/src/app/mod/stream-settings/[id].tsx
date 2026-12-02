@@ -80,6 +80,7 @@ export default function StreamSettingsScreen() {
               />
               <Button title="Новый код" variant="secondary" small style={{ flex: 1 }} onPress={() => setNewCode(true)} />
             </View>
+            <Button title="QR-код для приглашения" variant="blue" small onPress={() => router.push({ pathname: '/mod/invite/[id]', params: { id } })} />
           </Card>
           <Card style={{ gap: 6 }}>
             <View style={[ui.row, { justifyContent: 'space-between' }]}>

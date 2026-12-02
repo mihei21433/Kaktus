@@ -1,8 +1,10 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Logo } from '@/components/logo';
 import { SavedAccountsList, useSavedAccounts } from '@/components/saved-accounts';
+import { getInviteCode } from '@/data/invite';
 import { useApp } from '@/data/store';
 import { Button, Card, LinkButton, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
@@ -16,6 +18,12 @@ const STEPS = [
 export default function StartScreen() {
   const { actions, loggedIn } = useApp();
   const saved = useSavedAccounts();
+  const [invite, setInvite] = useState<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      void getInviteCode().then(setInvite);
+    }, []),
+  );
   return (
     <Screen
       scroll={false}
@@ -27,10 +35,7 @@ export default function StartScreen() {
               <SavedAccountsList list={saved.list} onChanged={saved.reload} />
             </>
           ) : null}
-          <Button
-            title="Вступить по коду"
-            onPress={() => router.push('/join')}
-          />
+          <Button title={invite ? `Вступить в поток по приглашению · ${invite}` : 'Вступить по коду'} onPress={() => router.push('/join')} />
           <Small style={{ textAlign: 'center', fontSize: 12 }}>Код или ссылку даёт модератор потока</Small>
           {!loggedIn ? (
             <View style={{ alignItems: 'center', marginTop: 4 }}>

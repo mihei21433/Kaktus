@@ -9,6 +9,8 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId, zText } from '../lib/validate.js';
 import { streamCode as newStreamCode } from '../lib/crypto.js';
+import QRCode from 'qrcode';
+
 import { attentionForStream, attentionList } from '../attention.js';
 import { streamRating } from '../rating.js';
 import { memberStats, MemberLabel } from '../stats.js';
@@ -47,7 +49,7 @@ const PUSH_TEXT: Partial<Record<Decision, [string, string]>> = {
   reject: ['Заявка отклонена', 'Модератор отклонил заявку. Откройте приложение, чтобы ввести другой код.'],
 };
 
-export async function moderatorRoutes(app: FastifyInstance, { db, push, files, auth }: Deps) {
+export async function moderatorRoutes(app: FastifyInstance, { db, push, files, auth, cfg }: Deps) {
   app.post('/mod/streams', async (req) => {
     await requireModerator(db, req.userId);
     await requirePlatformStaff(db, req.userId);
@@ -85,6 +87,17 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       [req.userId],
     );
     return rows.map((r) => ({ ...streamView(r), myRole: r.my_role, members: r.members, pending: r.pending, archivedAt: r.archived_at }));
+  });
+
+  /** Приглашение в поток: ссылка и QR-код (картинка PNG). Ссылка ведёт в веб-версию, оттуда — в приложение. */
+  app.get('/mod/streams/:id/invite', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    await requireStreamAccess(db, req.userId, id);
+    const [s] = await db.query<{ code: string; name: string }>('select code, name from streams where id = $1', [id]);
+    const url = `${cfg.appUrl}/invite?code=${encodeURIComponent(s.code)}`;
+    const qr = await QRCode.toDataURL(url, { margin: 2, width: 720, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
+    return { url, code: s.code, name: s.name, qr };
   });
 
   /** Архив: поток пропадает из списков, вступить нельзя, напоминания не идут. Данные сохраняются, можно вернуть. */
