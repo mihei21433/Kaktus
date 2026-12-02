@@ -8,13 +8,14 @@ import { Platform } from 'react-native';
 import { initSession } from '@/data/api';
 import * as outbox from '@/data/outbox';
 import { todayKey } from '@/lib/date';
-import { phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
+import { PHONE_STEPS_SOURCE, phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
 
 export const STEPS_TASK = 'kaktus-phone-steps';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const BackgroundTask: typeof import('expo-background-task') | null = Platform.OS === 'android' ? require('expo-background-task') : null;
-const TaskManager: typeof import('expo-task-manager') | null = Platform.OS === 'android' ? require('expo-task-manager') : null;
+const NATIVE = Platform.OS === 'android' || Platform.OS === 'ios';
+const BackgroundTask: typeof import('expo-background-task') | null = NATIVE ? require('expo-background-task') : null;
+const TaskManager: typeof import('expo-task-manager') | null = NATIVE ? require('expo-task-manager') : null;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 if (TaskManager && BackgroundTask) {
@@ -28,7 +29,7 @@ if (TaskManager && BackgroundTask) {
           key: `PUT /v1/me/steps/${date}`,
           method: 'PUT',
           path: `/v1/me/steps/${date}`,
-          body: { count: d.count, source: 'health_connect', origin: d.origin ?? undefined },
+          body: { count: d.count, source: PHONE_STEPS_SOURCE, origin: d.origin ?? undefined },
         });
       }
       await outbox.flush();

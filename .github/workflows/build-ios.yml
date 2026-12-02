@@ -1,0 +1,90 @@
+# Сборка для iPhone и отправка в TestFlight. Запускается вручную: Actions → «Сборка iPhone» → Run workflow.
+# Нужны секреты: EXPO_TOKEN, ASC_API_KEY (содержимое .p8), ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID
+# и переменная ASC_APP_ID (Apple ID приложения в App Store Connect). Подробно — docs/ios.md.
+name: Сборка iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: 'Отправить в TestFlight после сборки'
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-ios
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: iPhone (TestFlight)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Проверить секреты
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          for v in EXPO_TOKEN ASC_API_KEY ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
+          [ -z "$missing" ] || { echo "::error::Нет секретов:$missing (Settings → Secrets and variables → Actions; см. docs/ios.md)"; exit 1; }
+      - name: Собрать на серверах Expo
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
+          EAS_NO_VCS: '1'
+          EAS_PROJECT_ROOT: ${{ github.workspace }}/mobile
+        run: |
+          # ключ App Store Connect: сертификаты, профили и ключ пушей EAS создаёт сам, без пароля Apple ID
+          printf '%s' "$ASC_API_KEY" > "$RUNNER_TEMP/asc.p8"
+          export EXPO_ASC_API_KEY_PATH="$RUNNER_TEMP/asc.p8"
+          [ -n "$GOOGLE_SERVICES_JSON" ] && printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          npm ci
+          npx eas-cli@latest build --platform ios --profile production --non-interactive --wait --json > build.json
+          node -e '
+            const b = JSON.parse(require("fs").readFileSync("build.json", "utf8"))[0];
+            console.log("Сборка:", b.id, "версия", b.appVersion, "(" + b.appBuildVersion + ")");
+            require("fs").appendFileSync(process.env.GITHUB_ENV, `BUILD_ID=${b.id}\n`);
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Сборка для iPhone готова\n\n- Сборка: ${b.id}\n- Версия: ${b.appVersion} (${b.appBuildVersion})\n`);
+          '
+      - name: Отправить в TestFlight
+        if: inputs.submit
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+          EAS_NO_VCS: '1'
+          EAS_PROJECT_ROOT: ${{ github.workspace }}/mobile
+        run: |
+          if [ -z "$ASC_APP_ID" ]; then
+            echo "::warning::Нет переменной ASC_APP_ID — сборка готова, но в TestFlight не отправлена. Создайте приложение в App Store Connect и добавьте его Apple ID (docs/ios.md)."
+            exit 0
+          fi
+          printf '%s' "$ASC_API_KEY" > "$RUNNER_TEMP/asc.p8"
+          # данные для отправки дописываются только на время сборки — в репозитории их нет
+          node -e '
+            const f = "eas.json", c = JSON.parse(require("fs").readFileSync(f, "utf8"));
+            c.submit.production.ios = { ascAppId: process.env.ASC_APP_ID, ascApiKeyPath: process.env.RUNNER_TEMP + "/asc.p8", ascApiKeyIssuerId: process.env.ASC_ISSUER_ID, ascApiKeyId: process.env.ASC_KEY_ID };
+            require("fs").writeFileSync(f, JSON.stringify(c, null, 2));
+          '
+          npx eas-cli@latest submit --platform ios --profile production --id "$BUILD_ID" --non-interactive --wait
+          echo "- Отправлено в TestFlight: через 10–30 минут сборка появится в App Store Connect → TestFlight" >> "$GITHUB_STEP_SUMMARY"

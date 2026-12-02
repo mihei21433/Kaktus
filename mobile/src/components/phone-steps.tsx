@@ -1,11 +1,18 @@
-/** Шаги из телефона: подключение Health Connect и состояние синхронизации (только Android). */
+/** Шаги из телефона: подключение (Android — Health Connect, iPhone — «Здоровье») и состояние синхронизации. */
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { useApp } from '@/data/store';
 import { formatNumber, todayKey } from '@/lib/date';
-import { connectPhoneSteps, openHealthConnectInStore, openHealthConnectSettings, phoneStepsStatus, type PhoneStepsStatus } from '@/lib/health-steps';
+import {
+  connectPhoneSteps,
+  openHealthConnectInStore,
+  openHealthConnectSettings,
+  PHONE_STEPS_IOS,
+  phoneStepsStatus,
+  type PhoneStepsStatus,
+} from '@/lib/health-steps';
 import { Button, Card, LinkButton, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -63,15 +70,19 @@ export function PhoneStepsCard() {
       <Card style={{ gap: 10 }}>
         <Text style={font.title}>Подключите шаги из телефона</Text>
         <Small color={colors.text}>
-          Шаги будут приходить сами из Samsung Health, Google Fit, Mi Fitness или браслета — вводить их не нужно. Приложение просит доступ только к шагам.
+          {PHONE_STEPS_IOS
+            ? 'Шаги будут приходить сами из «Здоровья» — с iPhone и Apple Watch, вводить их не нужно. Приложение просит доступ только к шагам.'
+            : 'Шаги будут приходить сами из Samsung Health, Google Fit, Mi Fitness или браслета — вводить их не нужно. Приложение просит доступ только к шагам.'}
         </Small>
         <Button title={busy ? 'Подключаем…' : 'Подключить шаги'} disabled={busy} onPress={connect} />
         {denied ? (
           <>
             <Small style={{ fontSize: 12 }} color={colors.orange}>
-              Доступ не выдан. Откройте настройки Health Connect → «Приложения» → «Кактус» и разрешите «Шаги».
+              {PHONE_STEPS_IOS
+                ? 'Доступ не выдан. Откройте «Здоровье» → профиль → «Приложения» → «Кактус» и включите «Шаги».'
+                : 'Доступ не выдан. Откройте настройки Health Connect → «Приложения» → «Кактус» и разрешите «Шаги».'}
             </Small>
-            <LinkButton title="Открыть настройки Health Connect" color={colors.blue} onPress={openHealthConnectSettings} />
+            <LinkButton title={PHONE_STEPS_IOS ? 'Открыть «Здоровье»' : 'Открыть настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
           </>
         ) : null}
       </Card>
@@ -96,11 +107,13 @@ export function PhoneStepsCard() {
       </Small>
       <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
         <LinkButton title={busy ? 'Обновляем…' : 'Обновить сейчас'} onPress={update} />
-        <LinkButton title="Настройки Health Connect" color={colors.blue} onPress={openHealthConnectSettings} />
+        <LinkButton title={PHONE_STEPS_IOS ? 'Открыть «Здоровье»' : 'Настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
       </View>
       {!steps ? (
         <Small style={{ fontSize: 12 }} color={colors.orange}>
-          Шагов за сегодня пока нет. Если вы ходите с Samsung Health: Samsung Health → Настройки → Health Connect — включите передачу шагов.
+          {PHONE_STEPS_IOS
+            ? 'Шагов за сегодня пока нет. Проверьте доступ: «Здоровье» → профиль → «Приложения» → «Кактус» — должны быть включены «Шаги».'
+            : 'Шагов за сегодня пока нет. Если вы ходите с Samsung Health: Samsung Health → Настройки → Health Connect — включите передачу шагов.'}
         </Small>
       ) : null}
     </Card>

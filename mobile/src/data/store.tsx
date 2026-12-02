@@ -9,7 +9,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { AppState as RNAppState } from 'react-native';
 
 import { todayKey } from '@/lib/date';
-import { phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
+import { PHONE_STEPS_SOURCE, phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
 import { enableStepsBackground } from '@/lib/steps-background';
 import * as accounts from './accounts';
 import * as api from './api';
@@ -345,7 +345,7 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
         for (const [date, d] of Object.entries(days)) {
           if (!d.count || get().steps[date] === d.count) continue;
           setState((s) => ({ ...s, steps: { ...s.steps, [date]: d.count }, stepsSource: { ...s.stepsSource, [date]: 'телефон' } }));
-          sync('PUT', `/v1/me/steps/${date}`, { count: d.count, source: 'health_connect', origin: d.origin ?? undefined }, `PUT /v1/me/steps/${date}`);
+          sync('PUT', `/v1/me/steps/${date}`, { count: d.count, source: PHONE_STEPS_SOURCE, origin: d.origin ?? undefined }, `PUT /v1/me/steps/${date}`);
         }
         return true;
       },

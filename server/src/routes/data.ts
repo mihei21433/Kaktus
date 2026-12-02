@@ -173,18 +173,19 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     const b = parse(
       z.object({
         count: z.number().int().min(0).max(200_000),
-        source: z.enum(['manual', 'screenshot', 'health_connect']).default('manual'),
+        source: z.enum(['manual', 'screenshot', 'health_connect', 'apple_health']).default('manual'),
         origin: z.string().regex(/^[a-zA-Z0-9._-]{1,120}$/).optional(),
       }),
       req.body,
     );
     const { membership, stream } = await requireMember(db, req.userId);
     // Шаги из телефона досылаются за неделю (приложение могли не открывать), вручную — только за сегодня и вчера
-    checkDate(date, stream.timezone, b.source === 'health_connect' ? 7 : 1, 0);
+    const fromPhone = b.source === 'health_connect' || b.source === 'apple_health';
+    checkDate(date, stream.timezone, fromPhone ? 7 : 1, 0);
     await db.query(
       `insert into steps (membership_id, date, count, source, origin) values ($1, $2, $3, $4, $5)
        on conflict (membership_id, date) do update set count = excluded.count, source = excluded.source, origin = excluded.origin, updated_at = now()`,
-      [membership.id, date, b.count, b.source, b.source === 'health_connect' ? (b.origin ?? null) : null],
+      [membership.id, date, b.count, b.source, fromPhone ? (b.origin ?? null) : null],
     );
     return { ok: true };
   });

@@ -191,6 +191,9 @@ describe('Кактус API', () => {
     assert.deepEqual(src, { source: 'health_connect', origin: 'com.sec.android.app.shealth' });
     assert.equal(stepsSourceLabel(src.source, src.origin), 'Samsung Health');
     assert.equal(stepsSourceLabel('manual', null), 'вручную');
+    assert.equal((await call('PUT', `/v1/me/steps/${addDays(today, -3)}`, t, { count: 8000, source: 'apple_health', origin: 'com.apple.health.5D3A' })).status, 200);
+    assert.equal(stepsSourceLabel('apple_health', 'com.apple.health.5D3A'), 'Apple Здоровье');
+    assert.equal(stepsSourceLabel('apple_health', 'com.xiaomi.wearable'), 'Mi Fitness');
     assert.equal((await call('PUT', `/v1/me/fitness/${today}/plank`, t, { value: 75 })).status, 200);
     assert.equal((await call('PUT', `/v1/me/fitness/${today}/unknown`, t, { value: 1 })).status, 404);
 

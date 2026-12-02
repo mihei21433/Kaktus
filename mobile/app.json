@@ -11,8 +11,10 @@
       "bundleIdentifier": "app.kaktus.mobile",
       "supportsTablet": false,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSHealthShareUsageDescription": "«Кактус» читает только количество шагов из «Здоровья», чтобы шаги попадали в ваш отчёт автоматически. Другие данные не читаются и не записываются."
+      },
+      "runtimeVersion": "1"
     },
     "android": {
       "adaptiveIcon": {
@@ -47,13 +49,15 @@
       [
         "expo-notifications",
         {
-          "color": "#4FC879"
+          "color": "#4FC879",
+          "mode": "production"
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "«Кактус» использует микрофон, чтобы записывать утренние голосовые заявления."
+          "microphonePermission": "«Кактус» использует микрофон, чтобы записывать утренние голосовые заявления.",
+          "enableBackgroundPlayback": false
         }
       ],
       [
@@ -72,7 +76,15 @@
           }
         }
       ],
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "«Кактус» читает только количество шагов из «Здоровья», чтобы шаги попадали в ваш отчёт автоматически. Другие данные не читаются и не записываются.",
+          "NSHealthUpdateUsageDescription": false,
+          "background": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

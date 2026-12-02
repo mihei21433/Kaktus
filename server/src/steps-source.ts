@@ -21,6 +21,8 @@ const APPS: Record<string, string> = {
 
 export function stepsSourceLabel(source: string | null | undefined, origin: string | null | undefined): string | null {
   if (source === 'health_connect') return origin ? (APPS[origin] ?? origin) : 'телефон';
+  // iPhone и Apple Watch пишут шаги от «Здоровья» (com.apple.health.…); сторонние — своим id
+  if (source === 'apple_health') return !origin || origin.startsWith('com.apple.health') ? 'Apple Здоровье' : (APPS[origin] ?? origin);
   if (source === 'screenshot') return 'скриншот';
   if (source === 'manual') return 'вручную';
   return null;
