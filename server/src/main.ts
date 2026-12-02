@@ -6,6 +6,8 @@ import { migrate, openDb } from './db/index.js';
 import { assertNotLocked, holdLock } from './db/lock.js';
 import { createPush } from './push.js';
 import { runDigest } from './digest.js';
+import { InstagramClient } from './instagram/client.js';
+import { runInstagramSync } from './instagram/sync.js';
 import { runReminders } from './reminders.js';
 import { ocrAvailable } from './recognition/ocr.js';
 
@@ -37,12 +39,15 @@ await app.listen({ port: cfg.port, host: cfg.host });
 
 // Напоминания: проверка раз в минуту
 const push = createPush(db, cfg, app.log);
+const ig = new InstagramClient(cfg.instagram);
 const tick = () =>
   runReminders(db, push)
     .then((n) => n && app.log.info(`напоминаний отправлено: ${n}`))
     .catch((e) => app.log.error(e, 'ошибка напоминаний'))
     .then(() => runDigest(db, push))
     .then((n) => n && app.log.info(`утренних сводок отправлено: ${n}`))
-    .catch((e) => app.log.error(e, 'ошибка утренней сводки'));
+    .catch((e) => app.log.error(e, 'ошибка утренней сводки'))
+    .then(() => runInstagramSync(db, ig, cfg.jwtSecret))
+    .catch((e) => app.log.error(e, 'ошибка синхронизации Instagram'));
 setInterval(tick, 60_000);
 void tick();

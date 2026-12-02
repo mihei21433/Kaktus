@@ -38,6 +38,13 @@ export function loadConfig(overrides: Partial<Record<string, string>> = {}) {
     devReturnCodes: devCodes === 'true',
     /** Адрес веб-версии: ссылки-приглашения и QR-коды ведут сюда */
     appUrl: (get('APP_URL') ?? 'https://app.vectorfamily.kz').replace(/\/$/, ''),
+    /** Instagram (Meta, «Instagram API with Instagram Login»): без ID и секрета раздел «Блог» показывает «не настроен» */
+    instagram: {
+      appId: get('INSTAGRAM_APP_ID') ?? '',
+      appSecret: get('INSTAGRAM_APP_SECRET') ?? '',
+      redirectUri: get('INSTAGRAM_REDIRECT_URI') ?? 'https://api.vectorfamily.kz/v1/instagram/callback',
+      graphVersion: get('INSTAGRAM_GRAPH_VERSION') ?? 'v25.0',
+    },
     sms: {
       provider: (get('SMS_PROVIDER') ?? 'console') as 'console' | 'mobizon',
       mobizonApiKey: get('MOBIZON_API_KEY'),

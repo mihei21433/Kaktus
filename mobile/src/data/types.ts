@@ -35,7 +35,7 @@ export type Stream = {
   /** Участник может создавать свои цели (по умолчанию — да) */
   allowCustomGoals?: boolean;
   /** Разделы, включённые модератором */
-  modules: { statements: boolean; steps: boolean; analyses: boolean; goals: boolean; ai: boolean; rating?: boolean };
+  modules: { statements: boolean; steps: boolean; analyses: boolean; goals: boolean; ai: boolean; rating?: boolean; blog?: boolean };
   reminders?: Reminders;
   /** Поток в архиве (завершён) */
   archived?: boolean;
