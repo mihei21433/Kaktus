@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams, usePreventRemove, useNavigation } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { useApp } from '@/data/store';
@@ -20,11 +20,26 @@ export default function NewTaskScreen() {
   const [unit, setUnit] = useState<string | null>(null);
   const [date, setDate] = useState(params.date ?? todayKey());
   const [repeat, setRepeat] = useState(false);
-  const [leaving, setLeaving] = useState<null | (() => void)>(null);
+  const [leaving, setLeaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const pendingAction = useRef<Parameters<typeof navigation.dispatch>[0] | null>(null);
 
-  const dirty = !saved && (!!text || !!min || !!goalId);
-  usePreventRemove(dirty, ({ data }) => setLeaving(() => () => navigation.dispatch(data.action)));
+  const dirty = !saved && !discard && (!!text || !!min || !!goalId);
+  usePreventRemove(dirty, ({ data }) => {
+    pendingAction.current = data.action;
+    setLeaving(true);
+  });
+
+  // «Уйти»: сначала снимаем защиту, и только после перерисовки повторяем переход —
+  // иначе защита перехватывает его снова и окно появляется опять.
+  useEffect(() => {
+    if (!discard) return;
+    const action = pendingAction.current;
+    pendingAction.current = null;
+    if (action) navigation.dispatch(action);
+    else router.back();
+  }, [discard, navigation]);
 
   const canSave = !!goalId && text.trim().length > 0;
   const tomorrow = addDays(todayKey(), 1);
@@ -79,16 +94,18 @@ export default function NewTaskScreen() {
         <Toggle value={repeat} onChange={setRepeat} />
       </Card>
       <ConfirmDialog
-        visible={!!leaving}
+        visible={leaving}
         title="Уйти без сохранения?"
         message="Набранное не сохранится."
         cancelLabel="Остаться"
         confirmLabel="Уйти"
-        onCancel={() => setLeaving(null)}
+        onCancel={() => {
+          pendingAction.current = null;
+          setLeaving(false);
+        }}
         onConfirm={() => {
-          const go = leaving;
-          setLeaving(null);
-          go?.();
+          setLeaving(false);
+          setDiscard(true);
         }}
       />
     </Screen>
