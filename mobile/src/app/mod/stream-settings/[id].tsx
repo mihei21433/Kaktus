@@ -25,6 +25,7 @@ const MODULES: { key: ModuleKey; title: string; sub: string }[] = [
   { key: 'goals', title: 'Цели по срокам', sub: 'промежуточные цели · сроки ниже' },
   { key: 'analyses', title: 'Анализы и индекс здоровья', sub: 'замеры, нормы, индекс' },
   { key: 'rating', title: 'Рейтинг шагов', sub: 'топ недели по шагам в потоке' },
+  { key: 'blog', title: 'Блог (Instagram)', sub: 'рилсы, посты, поддержка команды' },
 ];
 
 export default function StreamSettingsScreen() {

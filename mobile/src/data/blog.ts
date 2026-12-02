@@ -1,0 +1,80 @@
+/** «Блог»: Instagram участника — типы ответов сервера и подключение. */
+import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
+
+import { api } from './api';
+
+export type BlogPeriod = 'week' | 'month' | 'stream';
+export type IgStatus = { configured: boolean; connected: boolean; username: string | null; lastSyncAt: string | null; needsReconnect: boolean; lastError: string | null };
+export type BlogMedia = {
+  id: string;
+  kind: 'reel' | 'post';
+  permalink: string;
+  publishedAt: string;
+  likeCount: number | null;
+  commentsCount: number | null;
+  commented: string[];
+  liked: string[];
+  notSupported: string[];
+  team: { name: string; comment: boolean; like: boolean }[];
+};
+export type MemberBlog = { counts: { reels: number; posts: number }; teamSize: number; supportRate: number | null; media: BlogMedia[]; instagram?: string | null };
+export type FeedItem = {
+  id: string;
+  kind: 'reel' | 'post';
+  permalink: string;
+  publishedAt: string;
+  author: { name: string; avatarUrl: string | null };
+  myComment: boolean;
+  myLike: boolean;
+};
+export type Feed = { items: FeedItem[]; week: { supported: number; total: number } };
+export type StreamBlog = {
+  configured: boolean;
+  connected: number;
+  total: number;
+  totals: { reels: number; posts: number; supportRate: number | null };
+  members: {
+    membershipId: string;
+    name: string;
+    avatarUrl: string | null;
+    instagram: string | null;
+    reels: number;
+    posts: number;
+    teamMedia: number;
+    commentsGiven: number;
+    likesGiven: number;
+  }[];
+};
+
+export const KIND = { reel: 'Рилс', post: 'Пост' } as const;
+export const PERIODS: { value: BlogPeriod; label: string }[] = [
+  { value: 'week', label: 'Неделя' },
+  { value: 'month', label: 'Месяц' },
+  { value: 'stream', label: 'Поток' },
+];
+
+/**
+ * Подключить Instagram: вход на сайте Instagram, затем возврат в «Кактус».
+ * Приложение — окно входа внутри приложения; браузер — переход на страницу и обратно.
+ */
+export async function connectInstagram(): Promise<'ok' | 'cancel' | 'error'> {
+  const web = Platform.OS === 'web';
+  const { url } = await api<{ url: string }>('POST', '/v1/me/instagram/connect', { return: web ? 'web' : 'app' });
+  if (web) {
+    window.location.assign(url);
+    return 'ok';
+  }
+  const r = await WebBrowser.openAuthSessionAsync(url, 'kaktus://blog');
+  if (r.type !== 'success') return 'cancel';
+  return r.url.includes('ig=ok') ? 'ok' : 'error';
+}
+
+export const igErrorText = (reason?: string) =>
+  reason === 'denied'
+    ? 'Вы не дали доступ в Instagram. Попробуйте ещё раз и нажмите «Разрешить».'
+    : reason === 'taken'
+      ? 'Этот Instagram уже подключён к другому аккаунту «Кактуса».'
+      : reason === 'expired'
+        ? 'Ссылка устарела — нажмите «Подключить Instagram» ещё раз.'
+        : 'Не получилось подключить Instagram. Проверьте, что аккаунт профессиональный («Автор»), и что вас добавили в тестировщики.';

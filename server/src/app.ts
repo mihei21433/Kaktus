@@ -19,11 +19,13 @@ import { meRoutes } from './routes/me.js';
 import { moderatorRoutes } from './routes/moderator.js';
 import { streamConfigRoutes } from './routes/stream-config.js';
 import { buildStreamWorkbook } from './export.js';
+import { InstagramClient } from './instagram/client.js';
+import { blogRoutes, instagramPublicRoutes } from './routes/blog.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
 export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export))\/)[^/?]+/, '$1***');
 
-export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; messenger?: Messenger; push?: Push } = {}) {
+export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; messenger?: Messenger; push?: Push; igFetch?: typeof fetch } = {}) {
   const app = Fastify({
     // В журнал не пишем подписанные ссылки (аудио, бланки, выгрузка): по ним 10 минут открываются данные о здоровье
     logger:
@@ -47,6 +49,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
     auth: new AuthService(db, cfg, messenger),
     push: opts.push ?? createPush(db, cfg, app.log),
     files: new FileStore(cfg.uploadDir),
+    ig: new InstagramClient(cfg.instagram, opts.igFetch),
   };
 
   // Аудио приходит «как есть» (тело запроса = файл)
@@ -143,6 +146,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
   await app.register(
     async (v1) => {
       await v1.register((r) => authRoutes(r, deps));
+      await v1.register((r) => instagramPublicRoutes(r, deps));
       await v1.register(async (r) => {
         r.addHook('preHandler', authenticate);
         await meRoutes(r, deps);
@@ -150,6 +154,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
         await moderatorRoutes(r, deps);
         await analysesRoutes(r, deps);
         await streamConfigRoutes(r, deps);
+        await blogRoutes(r, deps);
       });
     },
     { prefix: '/v1' },

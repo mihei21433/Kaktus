@@ -508,7 +508,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
         name: zText(80).min(1).optional(),
         requireApproval: z.boolean().optional(),
         stepsThreshold: z.number().int().min(0).max(100_000).optional(),
-        modules: z.object({ statements: z.boolean(), steps: z.boolean(), analyses: z.boolean(), goals: z.boolean(), ai: z.boolean(), rating: z.boolean() }).partial().optional(),
+        modules: z.object({ statements: z.boolean(), steps: z.boolean(), analyses: z.boolean(), goals: z.boolean(), ai: z.boolean(), rating: z.boolean(), blog: z.boolean() }).partial().optional(),
         targetIndex: z.number().int().min(10).max(100).optional(),
         allowCustomGoals: z.boolean().optional(),
         reminders: z

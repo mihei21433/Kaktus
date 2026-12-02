@@ -45,6 +45,11 @@ export default function StreamMembersScreen() {
         </View>
       }>
       <AttentionSummary data={attention.data} streamId={id} />
+      {stream.data?.modules.blog ? (
+        <Card style={{ paddingVertical: 0 }}>
+          <RowLink title="Блог потока" subtitle="рилсы, посты, кто поддерживает коллег" onPress={() => router.push({ pathname: '/mod/blog/[id]', params: { id } })} />
+        </Card>
+      ) : null}
       {ratingOn(stream.data) ? (
         <Card style={{ paddingVertical: 0 }}>
           <RowLink title="Рейтинг шагов" subtitle="топ недели — кого похвалить" onPress={() => router.push({ pathname: '/rating', params: { streamId: id } })} />
