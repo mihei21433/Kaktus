@@ -109,6 +109,8 @@ describe('Блог', () => {
     await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [trainer.userId]);
     const s = (await call('POST', '/v1/mod/streams', trainer.accessToken, { name: 'Блогеры', requireApproval: false })).body;
     streamId = s.id;
+    // поток начался месяц назад — иначе сразу после полуночи свежие публикации «до начала потока»
+    await db.query(`update streams set start_date = current_date - 30 where id = $1`, [streamId]);
     const names: Record<string, string> = { anna: 'Анна Иванова', boris: 'Борис Петров', vera: 'Вера Смирнова' };
     let i = 1;
     for (const who of ['anna', 'boris', 'vera']) {
