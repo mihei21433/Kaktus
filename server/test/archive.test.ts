@@ -85,6 +85,14 @@ describe('Архив и удаление потоков', () => {
     assert.equal((await call('GET', '/v1/mod/streams', trainer.accessToken)).body.length, 1);
   });
 
+  it('приглашение: ссылка и QR-картинка, только своей команде', async () => {
+    const r = await call('GET', `/v1/mod/streams/${s.id}/invite`, coord.accessToken);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.url, `https://app.vectorfamily.kz/invite?code=${s.code}`);
+    assert.match(r.body.qr, /^data:image\/png;base64,/);
+    assert.equal((await call('GET', `/v1/mod/streams/${s.id}/invite`, anna.accessToken)).status, 403);
+  });
+
   it('удалить навсегда может только владелец, с верным названием; данные участников удаляются', async () => {
     assert.equal((await call('DELETE', `/v1/mod/streams/${s.id}`, trainer.accessToken, { confirmName: 'Тестовый поток' })).status, 403);
     assert.equal((await call('DELETE', `/v1/mod/streams/${s.id}`, owner.accessToken, { confirmName: 'Другой' })).body.error, 'confirm_name');

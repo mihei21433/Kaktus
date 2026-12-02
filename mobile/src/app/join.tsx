@@ -3,11 +3,12 @@
  * а затем видит свой личный код входа. Уже вошедший (например, после выхода из потока) — только код.
  */
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { CodeCells } from '@/components/code-cells';
 import { setFreshCode } from '@/data/fresh-code';
+import { clearInviteCode, getInviteCode } from '@/data/invite';
 import { useApp } from '@/data/store';
 import { Button, Caption, Field, Header, LinkButton, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
@@ -15,6 +16,10 @@ import { colors, font } from '@/theme';
 export default function JoinScreen() {
   const { actions, loggedIn } = useApp();
   const [code, setCode] = useState('');
+  // Пришли по QR-приглашению — код уже подставлен
+  useEffect(() => {
+    void getInviteCode().then((c) => c && setCode((cur) => cur || c));
+  }, []);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
@@ -31,10 +36,14 @@ export default function JoinScreen() {
     try {
       if (loggedIn) {
         const res = await actions.joinByCode(code);
-        if (res.ok) router.replace('/');
+        if (res.ok) {
+          void clearInviteCode();
+          router.replace('/');
+        }
         else setError(res.error);
       } else {
         setFreshCode(await actions.joinWithStreamCode(code, { firstName: firstName.trim(), lastName: lastName.trim(), phone }));
+        void clearInviteCode();
         if (router.canDismiss()) router.dismissAll();
         router.replace({ pathname: '/my-code', params: { fresh: '1' } });
       }

@@ -55,6 +55,7 @@ export default function ModSettingsScreen() {
       </Card>
       <Card style={{ paddingVertical: 0 }}>
         <RowLink title="Сменить аккаунт" subtitle="модератор и участник на одном телефоне" onPress={() => router.push('/accounts')} />
+        <RowLink title="Инструкция для команды" subtitle="роли, потоки, ежедневная работа, анализы, шаги" onPress={() => router.push('/mod/guide')} />
       </Card>
       <RowLink title="Выйти из аккаунта" color={colors.red} onPress={() => setLogout(true)} />
       <ConfirmDialog

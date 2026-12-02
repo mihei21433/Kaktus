@@ -36,6 +36,8 @@ export function loadConfig(overrides: Partial<Record<string, string>> = {}) {
     otpMaxAttempts: 5,
     /** Вернуть код входа в ответе API — только для локального теста без SMS. */
     devReturnCodes: devCodes === 'true',
+    /** Адрес веб-версии: ссылки-приглашения и QR-коды ведут сюда */
+    appUrl: (get('APP_URL') ?? 'https://app.vectorfamily.kz').replace(/\/$/, ''),
     sms: {
       provider: (get('SMS_PROVIDER') ?? 'console') as 'console' | 'mobizon',
       mobizonApiKey: get('MOBIZON_API_KEY'),
