@@ -12,7 +12,8 @@
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSHealthShareUsageDescription": "«Кактус» читает только количество шагов из «Здоровья», чтобы шаги попадали в ваш отчёт автоматически. Другие данные не читаются и не записываются."
+        "NSHealthShareUsageDescription": "«Кактус» читает только количество шагов из «Здоровья», чтобы шаги попадали в ваш отчёт автоматически. Другие данные не читаются и не записываются.",
+        "NSHealthUpdateUsageDescription": "«Кактус» ничего не записывает в «Здоровье» — только читает количество шагов. Разрешение на запись не запрашивается."
       },
       "runtimeVersion": "1"
     },
@@ -81,7 +82,7 @@
         "@kingstinct/react-native-healthkit",
         {
           "NSHealthShareUsageDescription": "«Кактус» читает только количество шагов из «Здоровья», чтобы шаги попадали в ваш отчёт автоматически. Другие данные не читаются и не записываются.",
-          "NSHealthUpdateUsageDescription": false,
+          "NSHealthUpdateUsageDescription": "«Кактус» ничего не записывает в «Здоровье» — только читает количество шагов. Разрешение на запись не запрашивается.",
           "background": false
         }
       ]
