@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 
 import { AppVersionRow } from '@/components/app-updates';
 import { Avatar } from '@/components/mod-ui';
+import { LogoutDialog } from '@/components/logout-dialog';
 import { useApp } from '@/data/store';
 import { Caption, Card, ConfirmDialog, Header, RowLink, Screen } from '@/ui';
 import { colors, font } from '@/theme';
@@ -90,18 +91,22 @@ export default function ProfileScreen() {
           router.replace('/');
         }}
       />
-      <ConfirmDialog
-        visible={logout}
-        title={state.demo ? 'Выйти из демо?' : 'Выйти из аккаунта?'}
-        message={state.demo ? 'Демо-данные удалятся с телефона.' : 'Данные останутся на сервере. Войти снова — по личному коду входа: сохраните его заранее («Код входа на другом телефоне» выше).'}
-        confirmLabel="Выйти"
-        onCancel={() => setLogout(false)}
-        onConfirm={async () => {
-          setLogout(false);
-          await actions.logout();
-          router.replace('/');
-        }}
-      />
+      {state.demo ? (
+        <ConfirmDialog
+          visible={logout}
+          title={state.demo ? 'Выйти из демо?' : 'Выйти из аккаунта?'}
+          message={state.demo ? 'Демо-данные удалятся с телефона.' : 'Данные останутся на сервере. Войти снова — по личному коду входа: сохраните его заранее («Код входа на другом телефоне» выше).'}
+          confirmLabel="Выйти"
+          onCancel={() => setLogout(false)}
+          onConfirm={async () => {
+            setLogout(false);
+            await actions.logout();
+            router.replace('/');
+          }}
+        />
+      ) : (
+        <LogoutDialog visible={logout} onClose={() => setLogout(false)} />
+      )}
     </Screen>
   );
 }

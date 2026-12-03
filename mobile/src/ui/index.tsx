@@ -378,13 +378,15 @@ export function ConfirmDialog({
   destructive = true,
   onConfirm,
   onCancel,
-}: DialogProps) {
+  children,
+}: DialogProps & { children?: ReactNode }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={styles.overlay}>
         <View style={styles.dialog}>
           <Text style={font.title}>{title}</Text>
           {message ? <Small style={{ marginTop: 6 }}>{message}</Small> : null}
+          {children}
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
             <Button title={cancelLabel} variant="secondary" onPress={onCancel} style={{ flex: 1 }} small />
             <Button

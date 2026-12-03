@@ -165,6 +165,20 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
         if (a) await api.revokeRefreshToken(a.refreshToken);
       },
 
+      /**
+       * Выйти, но оставить аккаунт на телефоне: вернуться можно со стартового экрана без кода.
+       * Вход на сервере не завершается (как при «Добавить аккаунт»).
+       */
+      async logoutKeep(): Promise<string | null> {
+        const busy = await readyToSwitch();
+        if (busy) return busy;
+        if (!(await rememberCurrent())) return 'Не удалось запомнить аккаунт на телефоне';
+        api.setSession(null);
+        setLoggedIn(false);
+        setState((s) => ({ ...initialState(), consent: s.consent }));
+        return null;
+      },
+
       async logout() {
         await outbox.clearOutbox();
         await api.logout();

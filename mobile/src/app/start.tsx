@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -16,7 +16,7 @@ const STEPS = [
 ];
 
 export default function StartScreen() {
-  const { actions, loggedIn } = useApp();
+  const { actions, loggedIn, state } = useApp();
   const saved = useSavedAccounts();
   const [invite, setInvite] = useState<string | null>(null);
   useFocusEffect(
@@ -24,6 +24,8 @@ export default function StartScreen() {
       void getInviteCode().then(setInvite);
     }, []),
   );
+  // вошли в сохранённый аккаунт («Перейти») — этот экран больше не нужен
+  if (loggedIn && (state.account?.isModerator || state.membership.status !== 'none')) return <Redirect href="/" />;
   return (
     <Screen
       scroll={false}

@@ -5,13 +5,14 @@ import { Text, View } from 'react-native';
 import { Avatar, LoadState } from '@/components/mod-ui';
 import { Overview, ROLE_LABEL, useQuery } from '@/data/mod';
 import { AppVersionRow } from '@/components/app-updates';
+import { LogoutDialog } from '@/components/logout-dialog';
 import { useApp } from '@/data/store';
 import { DigestCard } from '@/components/digest-card';
-import { Caption, Card, ConfirmDialog, Header, RowLink, Screen, Small } from '@/ui';
+import { Caption, Card, Header, RowLink, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
 export default function ModSettingsScreen() {
-  const { state, actions } = useApp();
+  const { state } = useApp();
   const { data, error, loading, reload } = useQuery<Overview>('/v1/mod/overview');
   const [logout, setLogout] = useState(false);
   const account = state.account;
@@ -58,18 +59,7 @@ export default function ModSettingsScreen() {
         <RowLink title="Инструкция для команды" subtitle="роли, потоки, ежедневная работа, анализы, шаги" onPress={() => router.push('/mod/guide')} />
       </Card>
       <RowLink title="Выйти из аккаунта" color={colors.red} onPress={() => setLogout(true)} />
-      <ConfirmDialog
-        visible={logout}
-        title="Выйти из аккаунта?"
-        message="Данные потоков останутся на сервере. Войти снова — по личному коду входа: сохраните его заранее («Код входа» выше)."
-        confirmLabel="Выйти"
-        onCancel={() => setLogout(false)}
-        onConfirm={async () => {
-          setLogout(false);
-          await actions.logout();
-          router.replace('/');
-        }}
-      />
+      <LogoutDialog visible={logout} onClose={() => setLogout(false)} />
     </Screen>
   );
 }
