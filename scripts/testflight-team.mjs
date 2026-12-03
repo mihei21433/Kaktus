@@ -39,6 +39,7 @@ async function asc(method, path, body) {
 
 // 1. Последняя обработанная сборка
 const builds = await asc('GET', `/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5&fields[builds]=version,processingState,expired,uploadedDate`);
+for (const b of builds.data) console.log(`  сборка ${b.attributes.version}: ${b.attributes.processingState}${b.attributes.expired ? ', истекла' : ''}, загружена ${b.attributes.uploadedDate}`);
 const build = builds.data.find((b) => b.attributes.processingState === 'VALID' && !b.attributes.expired);
 if (!build) throw new Error('Нет готовой сборки в TestFlight — сначала Actions → «Сборка iPhone»');
 console.log(`Сборка: ${build.attributes.version} (${build.id})`);
