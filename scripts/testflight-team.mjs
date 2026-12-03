@@ -41,6 +41,14 @@ async function asc(method, path, body) {
 const builds = await asc('GET', `/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5&fields[builds]=version,processingState,expired,uploadedDate`);
 for (const b of builds.data) console.log(`  сборка ${b.attributes.version}: ${b.attributes.processingState}${b.attributes.expired ? ', истекла' : ''}, загружена ${b.attributes.uploadedDate}`);
 const build = builds.data.find((b) => b.attributes.processingState === 'VALID' && !b.attributes.expired);
+if (!build) {
+  const app = await asc('GET', `/v1/apps/${APP_ID}?fields[apps]=name,bundleId`).catch((e) => ({ error: e.message }));
+  console.log('Приложение:', JSON.stringify(app.data?.attributes ?? app.error));
+  const all = await asc('GET', `/v1/apps/${APP_ID}/builds?limit=10`).catch((e) => ({ data: [], error: e.message }));
+  console.log('Сборки приложения:', all.error ?? all.data.map((b) => `${b.attributes.version} ${b.attributes.processingState}`).join(', ') || 'нет');
+  const pre = await asc('GET', `/v1/apps/${APP_ID}/preReleaseVersions?limit=5`).catch((e) => ({ data: [], error: e.message }));
+  console.log('Версии:', pre.error ?? pre.data.map((v) => v.attributes.version).join(', ') || 'нет');
+}
 if (!build) throw new Error('Нет готовой сборки в TestFlight — сначала Actions → «Сборка iPhone»');
 console.log(`Сборка: ${build.attributes.version} (${build.id})`);
 
