@@ -89,12 +89,14 @@ const notes =
     : '') +
   'Steps are read from Apple Health only with the user\'s permission (read-only, step count only). ' +
   'Account deletion: Profile → «Удалить аккаунт». Interface language: Russian.';
-await asc('PATCH', `/v1/betaAppReviewDetails/${rd.id}`, {
-  type: 'betaAppReviewDetails',
-  id: rd.id,
-  attributes: { notes, demoAccountRequired: false },
-});
 const a = rd.attributes;
+// Apple не даёт сохранить заметку, пока не заполнены контакты — тогда пропускаем, допишем при следующем запуске
+if (a.contactFirstName && a.contactLastName && a.contactPhone && a.contactEmail)
+  await asc('PATCH', `/v1/betaAppReviewDetails/${rd.id}`, {
+    type: 'betaAppReviewDetails',
+    id: rd.id,
+    attributes: { notes, demoAccountRequired: false },
+  });
 const missing = [
   !a.contactFirstName && 'имя',
   !a.contactLastName && 'фамилия',
