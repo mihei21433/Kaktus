@@ -45,9 +45,9 @@ if (!build) {
   const app = await asc('GET', `/v1/apps/${APP_ID}?fields[apps]=name,bundleId`).catch((e) => ({ error: e.message }));
   console.log('Приложение:', JSON.stringify(app.data?.attributes ?? app.error));
   const all = await asc('GET', `/v1/apps/${APP_ID}/builds?limit=10`).catch((e) => ({ data: [], error: e.message }));
-  console.log('Сборки приложения:', all.error ?? all.data.map((b) => `${b.attributes.version} ${b.attributes.processingState}`).join(', ') || 'нет');
+  console.log('Сборки приложения:', all.error ?? (all.data.map((b) => `${b.attributes.version} ${b.attributes.processingState}`).join(', ') || 'нет'));
   const pre = await asc('GET', `/v1/apps/${APP_ID}/preReleaseVersions?limit=5`).catch((e) => ({ data: [], error: e.message }));
-  console.log('Версии:', pre.error ?? pre.data.map((v) => v.attributes.version).join(', ') || 'нет');
+  console.log('Версии:', pre.error ?? (pre.data.map((v) => v.attributes.version).join(', ') || 'нет'));
 }
 if (!build) throw new Error('Нет готовой сборки в TestFlight — сначала Actions → «Сборка iPhone»');
 console.log(`Сборка: ${build.attributes.version} (${build.id})`);
