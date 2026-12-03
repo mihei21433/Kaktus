@@ -1,10 +1,11 @@
 /**
  * Лента команды: новые рилсы и посты коллег по потоку за 14 дней.
- * Комментарии «Кактус» видит сам (из Instagram). Лайк: открываем публикацию в Instagram, по возвращении — «Поставили лайк?».
+ * Открываем публикацию в Instagram, ставим лайк и комментарий там, возвращаемся и отмечаем здесь.
+ * Вернулись из Instagram — подсказка «Отметьте, что сделали».
  */
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Text, View } from 'react-native';
+import { AppState, Linking, Pressable, Text, View } from 'react-native';
 
 import { Avatar, LoadState } from '@/components/mod-ui';
 import { ApiError, api } from '@/data/api';
@@ -12,39 +13,42 @@ import { type Feed, type FeedItem, KIND } from '@/data/blog';
 import { useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
 import { formatDayMonth } from '@/lib/date';
-import { Button, Card, ConfirmDialog, Header, LinkButton, ProgressBar, Screen, Small, ui } from '@/ui';
+import { Card, Header, LinkButton, ProgressBar, Screen, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
 export default function BlogFeedScreen() {
   const { showError } = useApp();
   const { data, error, loading, reload } = useQuery<Feed>('/v1/me/blog/feed');
-  const [ask, setAsk] = useState<FeedItem | null>(null);
-  const pending = useRef<FeedItem | null>(null);
+  const [justBack, setJustBack] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const pending = useRef<string | null>(null);
 
-  // Вернулись из Instagram — спросить про лайк
+  // Вернулись из Instagram — подсветить эту публикацию
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active' && pending.current) {
-        setAsk(pending.current);
+        setJustBack(pending.current);
         pending.current = null;
       }
     });
     return () => sub.remove();
   }, []);
 
-  const like = (it: FeedItem) => {
-    pending.current = it;
-    void Linking.openURL(it.permalink).catch(() => {
-      pending.current = null;
-      setAsk(it);
-    });
+  const open = (it: FeedItem) => {
+    pending.current = it.id;
+    void Linking.openURL(it.permalink).catch(() => (pending.current = null));
   };
-  const mark = async (it: FeedItem, done: boolean) => {
+  const toggle = async (it: FeedItem, kind: 'like' | 'comment') => {
+    const key = `${it.id}|${kind}`;
+    if (saving) return;
+    setSaving(key);
     try {
-      await api('PUT', `/v1/me/blog/media/${it.id}/like`, { done });
+      await api('PUT', `/v1/me/blog/media/${it.id}/${kind}`, { done: kind === 'like' ? !it.myLike : !it.myComment });
       await reload();
     } catch (e) {
       showError(e instanceof ApiError ? e.message : 'Не удалось отметить');
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -78,54 +82,53 @@ export default function BlogFeedScreen() {
                     {KIND[it.kind]} · {formatDayMonth(it.publishedAt.slice(0, 10))}
                   </Small>
                 </View>
-                <LinkButton title="Открыть ↗" color={colors.blue} onPress={() => void Linking.openURL(it.permalink)} />
+                <LinkButton title="Открыть ↗" color={colors.blue} onPress={() => open(it)} />
               </View>
+              {justBack === it.id && !(it.myLike && it.myComment) ? (
+                <Small style={{ fontSize: 12 }} color={colors.orange}>
+                  Отметьте, что сделали в Instagram:
+                </Small>
+              ) : null}
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                {it.myLike ? (
-                  <View style={{ flex: 1, height: 44, borderRadius: 12, backgroundColor: colors.greenDim, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: colors.green, fontWeight: '600', fontSize: 13 }}>❤ Лайк есть</Text>
-                  </View>
-                ) : (
-                  <Button title="❤ Лайкнуть" variant="secondary" small style={{ flex: 1 }} onPress={() => like(it)} />
-                )}
-                <View
-                  style={{
-                    flex: 1,
-                    height: 44,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: it.myComment ? colors.greenDim : 'transparent',
-                    borderWidth: it.myComment ? 0 : 1,
-                    borderColor: colors.border,
-                  }}>
-                  <Text style={{ color: it.myComment ? colors.green : colors.textSecondary, fontSize: 13, fontWeight: it.myComment ? '600' : '400' }}>
-                    {it.myComment ? 'Комментарий есть ✓' : 'Комментария нет'}
-                  </Text>
-                </View>
+                <Mark on={it.myLike} label={it.myLike ? '❤ Лайк есть' : '❤ Лайкнул(а)'} busy={saving === `${it.id}|like`} onPress={() => void toggle(it, 'like')} />
+                <Mark
+                  on={it.myComment}
+                  label={it.myComment ? '💬 Комментарий есть' : '💬 Прокомментировал(а)'}
+                  busy={saving === `${it.id}|comment`}
+                  onPress={() => void toggle(it, 'comment')}
+                />
               </View>
             </Card>
           ))}
           <Small style={{ fontSize: 11 }}>
-            Комментарии «Кактус» находит сам — оставляйте их в Instagram как обычно, они появятся здесь в течение получаса. Лайк: нажмите «Лайкнуть»,
-            поставьте его в Instagram и вернитесь.
+            Нажмите «Открыть», поставьте лайк и напишите комментарий в Instagram, вернитесь и отметьте здесь. Отметку можно снять, нажав ещё раз.
           </Small>
         </>
       ) : null}
-      <ConfirmDialog
-        visible={!!ask}
-        title="Поставили лайк?"
-        message={ask ? `Публикация: ${ask.author.name}, ${KIND[ask.kind].toLowerCase()}` : ''}
-        confirmLabel="Да, поставил(а)"
-        cancelLabel="Нет"
-        destructive={false}
-        onCancel={() => setAsk(null)}
-        onConfirm={() => {
-          const it = ask!;
-          setAsk(null);
-          void mark(it, true);
-        }}
-      />
     </Screen>
+  );
+}
+
+function Mark({ on, label, busy, onPress }: { on: boolean; label: string; busy: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: on, busy }}
+      style={{
+        flex: 1,
+        minHeight: 44,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 6,
+        backgroundColor: on ? colors.greenDim : 'transparent',
+        borderWidth: on ? 0 : 1,
+        borderColor: colors.border,
+        opacity: busy ? 0.6 : 1,
+      }}>
+      <Text style={{ color: on ? colors.green : colors.text, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{label}</Text>
+    </Pressable>
   );
 }

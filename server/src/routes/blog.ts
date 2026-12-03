@@ -4,7 +4,7 @@ import { jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { requireModerator, requireStreamAccess } from '../access.js';
-import { memberBlog, type Period, periodStart, streamBlog, teamFeed } from '../blog.js';
+import { manualPublishedAt, memberBlog, parseInstagramLink, type Period, periodStart, streamBlog, teamFeed } from '../blog.js';
 import type { Deps } from '../context.js';
 import { IgError } from '../instagram/client.js';
 import { sealToken, syncAccount } from '../instagram/sync.js';
@@ -13,6 +13,7 @@ import { parse, zId } from '../lib/validate.js';
 import { requireMember } from '../membership.js';
 import { STREAM_SELECT, type StreamRow } from '../streams.js';
 
+const zMediaId = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,60}$/) });
 const zPeriod = z.object({ period: z.enum(['week', 'month', 'stream']).default('week') });
 const blogOn = (s: { modules: unknown }) => (s.modules as { blog?: boolean } | null)?.blog === true;
 
@@ -53,7 +54,7 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
 
   app.post('/me/instagram/disconnect', async (req) => {
     await db.tx(async (q) => {
-      await q.query('delete from ig_media where user_id = $1', [req.userId]);
+      await q.query("delete from ig_media where user_id = $1 and source = 'instagram'", [req.userId]);
       await q.query('delete from instagram_accounts where user_id = $1', [req.userId]);
     });
     return { ok: true };
@@ -78,9 +79,51 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
     return teamFeed(db, req.userId, stream);
   });
 
-  /** Лайк коллеге: отмечается после того, как человек поставил его в Instagram (без Meta-разрешения на лайки — со слов). */
-  app.put('/me/blog/media/:id/like', async (req) => {
-    const { id } = parse(z.object({ id: z.string().regex(/^[0-9_]{1,40}$/) }), req.params);
+  /**
+   * Своя публикация по ссылке (без Meta): «Поделиться → Копировать ссылку» в Instagram и вставить сюда.
+   * Вид (рилс/пост) — из ссылки, участник может поправить; дата — сегодня или до 7 дней назад.
+   */
+  app.post('/me/blog/media', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req) => {
+    const b = parse(
+      z.object({ url: z.string().min(5).max(500), kind: z.enum(['reel', 'post']).optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+      req.body,
+    );
+    const { stream } = await requireBlog(req.userId);
+    const link = parseInstagramLink(b.url);
+    if (!link) throw badRequest('bad_link', 'Это не ссылка на рилс или пост Instagram. В Instagram: «Поделиться» → «Копировать ссылку»');
+    const at = manualPublishedAt(b.date, stream.timezone);
+    if (!at) throw badRequest('bad_date', 'Дата — сегодня или не раньше чем 7 дней назад');
+    const id = `m_${link.code}`;
+    const [dup] = await db.query<{ user_id: string }>('select user_id from ig_media where id = $1 or (source = $3 and lower(permalink) = lower($2))', [
+      id,
+      link.permalink,
+      'manual',
+    ]);
+    if (dup) throw new ApiError(409, 'duplicate', dup.user_id === req.userId ? 'Эта публикация уже добавлена' : 'Эту публикацию уже добавил другой участник');
+    await db.query(`insert into ig_media (id, user_id, kind, permalink, published_at, source) values ($1, $2, $3, $4, $5, 'manual')`, [
+      id,
+      req.userId,
+      b.kind ?? link.kind,
+      link.permalink,
+      at,
+    ]);
+    return { id, kind: b.kind ?? link.kind, permalink: link.permalink, publishedAt: at };
+  });
+
+  /** Убрать свою публикацию, добавленную по ссылке (вместе с отметками коллег). */
+  app.delete('/me/blog/media/:id', async (req) => {
+    const { id } = parse(zMediaId, req.params);
+    const [m] = await db.query('delete from ig_media where id = $1 and user_id = $2 and source = $3 returning id', [id, req.userId, 'manual']);
+    if (!m) throw notFound('Публикация не найдена');
+    return { ok: true };
+  });
+
+  /**
+   * Поддержка коллеги: лайк или комментарий — человек ставит его в Instagram и отмечает здесь.
+   * Комментарий, найденный через Instagram (source = instagram), снять нельзя.
+   */
+  app.put('/me/blog/media/:id/:kind', async (req) => {
+    const { id, kind } = parse(zMediaId.extend({ kind: z.enum(['like', 'comment']) }), req.params);
     const { done } = parse(z.object({ done: z.boolean() }), req.body);
     const { stream } = await requireBlog(req.userId);
     const [m] = await db.query<{ user_id: string }>(
@@ -90,8 +133,8 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
     );
     if (!m) throw notFound('Публикация не найдена');
     if (m.user_id === req.userId) throw badRequest('own_media', 'Свои публикации не отмечаются');
-    if (done) await db.query(`insert into ig_support (media_id, user_id, kind, source) values ($1, $2, 'like', 'self') on conflict do nothing`, [id, req.userId]);
-    else await db.query(`delete from ig_support where media_id = $1 and user_id = $2 and kind = 'like'`, [id, req.userId]);
+    if (done) await db.query(`insert into ig_support (media_id, user_id, kind, source) values ($1, $2, $3, 'self') on conflict do nothing`, [id, req.userId, kind]);
+    else await db.query(`delete from ig_support where media_id = $1 and user_id = $2 and kind = $3 and source = 'self'`, [id, req.userId, kind]);
     return { ok: true };
   });
 
@@ -164,7 +207,7 @@ export async function instagramPublicRoutes(app: FastifyInstance, { db, cfg, ig 
   async function forgetIgUser(igUserId: string) {
     const [a] = await db.query<{ user_id: string }>('select user_id from instagram_accounts where ig_user_id = $1', [igUserId]);
     if (!a) return;
-    await db.query('delete from ig_media where user_id = $1', [a.user_id]);
+    await db.query("delete from ig_media where user_id = $1 and source = 'instagram'", [a.user_id]);
     await db.query('delete from instagram_accounts where user_id = $1', [a.user_id]);
   }
 

@@ -21,7 +21,7 @@ export default function MemberBlogScreen() {
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
       {data ? (
         <>
-          <Small style={{ fontSize: 12 }}>{data.instagram ? `@${data.instagram}` : 'Instagram не подключён'}</Small>
+          {data.instagram ? <Small style={{ fontSize: 12 }}>@{data.instagram}</Small> : null}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Card style={{ flex: 1 }}>
               <Small style={{ fontSize: 11 }}>Рилсы</Small>

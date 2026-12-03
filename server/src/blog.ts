@@ -3,7 +3,7 @@
  * Поддержка: комментарий (найден в Instagram) или лайк (через «Кактус» / подтверждён участником).
  */
 import type { Queryable } from './db/index.js';
-import { todayIn } from './lib/time.js';
+import { addDays, todayIn } from './lib/time.js';
 import { avatarUrl } from './people.js';
 import { weekStart } from './rating.js';
 
@@ -20,6 +20,32 @@ export function periodStart(period: Period, stream: { timezone: string; start_da
   const today = todayIn(stream.timezone);
   const from = period === 'week' ? weekStart(today) : period === 'month' ? `${today.slice(0, 8)}01` : stream.start_date;
   return zonedMidnight(from, stream.timezone);
+}
+
+/**
+ * Ссылка на публикацию Instagram → вид и короткий код.
+ * Подходит то, что даёт «Поделиться → Копировать ссылку»: instagram.com/reel/…, /p/…, /tv/…, с ником в пути и параметрами.
+ */
+export function parseInstagramLink(raw: string): { code: string; kind: 'reel' | 'post'; permalink: string } | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim().replace(/^(?!https?:\/\/)/i, 'https://'));
+  } catch {
+    return null;
+  }
+  if (!/^(www\.|m\.)?(instagram\.com|instagr\.am)$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/\/(reels?|p|tv)\/([A-Za-z0-9_-]{5,40})(\/|$)/);
+  if (!m) return null;
+  const kind = m[1] === 'p' ? 'post' : 'reel';
+  return { code: m[2], kind, permalink: `https://www.instagram.com/${kind === 'post' ? 'p' : 'reel'}/${m[2]}/` };
+}
+
+/** Дата публикации, выбранная участником: сегодня — сейчас; раньше — полдень того дня в поясе потока. */
+export function manualPublishedAt(date: string | undefined, tz: string, now = new Date()): Date | null {
+  const today = todayIn(tz, now);
+  if (!date || date === today) return now;
+  if (date > today || date < addDays(today, -7)) return null;
+  return new Date(zonedMidnight(date, tz).getTime() + 12 * 3600e3);
 }
 
 type Person = { user_id: string; name: string; avatar_path: string | null };
@@ -40,8 +66,16 @@ async function teamOf(q: Queryable, streamId: string): Promise<Person[]> {
 export async function memberBlog(q: Queryable, userId: string, streamId: string, from: Date) {
   const team = (await teamOf(q, streamId)).filter((p) => p.user_id !== userId);
   const nameOf = new Map(team.map((p) => [p.user_id, shortName(p.name)]));
-  const media = await q.query<{ id: string; kind: string; permalink: string; published_at: Date; like_count: number | null; comments_count: number | null }>(
-    `select id, kind, permalink, published_at, like_count, comments_count from ig_media
+  const media = await q.query<{
+    id: string;
+    kind: string;
+    permalink: string;
+    published_at: Date;
+    like_count: number | null;
+    comments_count: number | null;
+    source: string;
+  }>(
+    `select id, kind, permalink, published_at, like_count, comments_count, source from ig_media
      where user_id = $1 and published_at >= $2 order by published_at desc`,
     [userId, from],
   );
@@ -62,6 +96,7 @@ export async function memberBlog(q: Queryable, userId: string, streamId: string,
       publishedAt: m.published_at,
       likeCount: m.like_count,
       commentsCount: m.comments_count,
+      manual: m.source === 'manual',
       commented: commented.map((id) => nameOf.get(id)!),
       liked: liked.map((id) => nameOf.get(id)!),
       notSupported: team.filter((p) => !supported.has(p.user_id)).map((p) => nameOf.get(p.user_id)!),
@@ -154,6 +189,7 @@ export async function streamBlog(q: Queryable, streamId: string, from: Date) {
   const supportedPairs = new Set(support.filter((s) => authorOf.get(s.media_id) !== s.user_id).map((s) => `${s.media_id}|${s.user_id}`)).size;
   return {
     connected: rows.filter((r) => r.username).length,
+    active: members.filter((m) => m.reels + m.posts > 0).length,
     total: rows.length,
     totals: { reels: members.reduce((n, m) => n + m.reels, 0), posts: members.reduce((n, m) => n + m.posts, 0), supportRate: totalPossible ? supportedPairs / totalPossible : null },
     members,

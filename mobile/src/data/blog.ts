@@ -13,6 +13,8 @@ export type BlogMedia = {
   publishedAt: string;
   likeCount: number | null;
   commentsCount: number | null;
+  /** добавлена ссылкой — автор может убрать */
+  manual?: boolean;
   commented: string[];
   liked: string[];
   notSupported: string[];
@@ -32,6 +34,8 @@ export type Feed = { items: FeedItem[]; week: { supported: number; total: number
 export type StreamBlog = {
   configured: boolean;
   connected: number;
+  /** добавили хотя бы одну публикацию за период */
+  active: number;
   total: number;
   totals: { reels: number; posts: number; supportRate: number | null };
   members: {
@@ -46,6 +50,13 @@ export type StreamBlog = {
     likesGiven: number;
   }[];
 };
+
+/** Вид публикации по ссылке Instagram (как на сервере): /reel/ /tv/ — рилс, /p/ — пост; не ссылка — null. */
+export function linkKind(raw: string): 'reel' | 'post' | null {
+  const m = raw.trim().match(/^(https?:\/\/)?((www|m)\.)?(instagram\.com|instagr\.am)\/(?:[^/?#]+\/)?(reels?|p|tv)\/([A-Za-z0-9_-]{5,40})/i);
+  if (!m) return null;
+  return m[5].toLowerCase() === 'p' ? 'post' : 'reel';
+}
 
 export const KIND = { reel: 'Рилс', post: 'Пост' } as const;
 export const PERIODS: { value: BlogPeriod; label: string }[] = [

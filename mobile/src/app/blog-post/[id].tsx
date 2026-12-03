@@ -25,9 +25,11 @@ export default function BlogPostScreen() {
             <Text style={[font.title, { fontSize: 16 }]}>
               {KIND[m.kind]} · {formatDayMonth(m.publishedAt.slice(0, 10))}
             </Text>
-            <Small>
-              {formatNumber(m.likeCount ?? 0)} лайков · {formatNumber(m.commentsCount ?? 0)} комментариев
-            </Small>
+            {m.likeCount !== null ? (
+              <Small>
+                {formatNumber(m.likeCount ?? 0)} лайков · {formatNumber(m.commentsCount ?? 0)} комментариев
+              </Small>
+            ) : null}
             <Button title="Открыть в Instagram ↗" variant="secondary" small onPress={() => void Linking.openURL(m.permalink)} />
           </Card>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -57,7 +59,7 @@ export default function BlogPostScreen() {
               </View>
             ))}
           </Card>
-          <Small style={{ fontSize: 11 }}>«Комм.» — комментарий в Instagram, находится сам. «Лайк» — отмечен в «Кактусе».</Small>
+          <Small style={{ fontSize: 11 }}>«Комм.» и «Лайк» коллеги отмечают в «Кактусе» после того, как поставили их в Instagram.</Small>
         </>
       ) : null}
     </Screen>

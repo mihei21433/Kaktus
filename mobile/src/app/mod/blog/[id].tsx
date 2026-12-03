@@ -24,8 +24,7 @@ export default function StreamBlogScreen() {
       {data ? (
         <>
           <Small style={{ fontSize: 12 }}>
-            {data.total} участников · Instagram подключили {data.connected}
-            {!data.configured ? ' · подключение Instagram ещё не настроено' : ''}
+            {data.total} участников · публиковались за период: {data.active}
           </Small>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {[
@@ -55,22 +54,16 @@ export default function StreamBlogScreen() {
                 <Text style={{ flex: 1, color: colors.text, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>
                   {m.name}
                 </Text>
-                {m.instagram ? (
-                  <>
-                    <Text style={{ width: 40, textAlign: 'center', color: m.reels ? colors.text : colors.red, fontSize: 13 }}>{m.reels}</Text>
-                    <Text style={{ width: 40, textAlign: 'center', color: colors.text, fontSize: 13 }}>{m.posts}</Text>
-                    <Text style={{ width: 54, textAlign: 'center', color: tone(m.commentsGiven, m.teamMedia), fontSize: 13 }}>{share(m.commentsGiven, m.teamMedia)}</Text>
-                    <Text style={{ width: 54, textAlign: 'center', color: tone(m.likesGiven, m.teamMedia), fontSize: 13 }}>{share(m.likesGiven, m.teamMedia)}</Text>
-                  </>
-                ) : (
-                  <Text style={{ width: 196, textAlign: 'center', color: colors.textMuted, fontSize: 12 }}>Instagram не подключён</Text>
-                )}
+                <Text style={{ width: 40, textAlign: 'center', color: m.reels ? colors.text : colors.red, fontSize: 13 }}>{m.reels}</Text>
+                <Text style={{ width: 40, textAlign: 'center', color: colors.text, fontSize: 13 }}>{m.posts}</Text>
+                <Text style={{ width: 54, textAlign: 'center', color: tone(m.commentsGiven, m.teamMedia), fontSize: 13 }}>{share(m.commentsGiven, m.teamMedia)}</Text>
+                <Text style={{ width: 54, textAlign: 'center', color: tone(m.likesGiven, m.teamMedia), fontSize: 13 }}>{share(m.likesGiven, m.teamMedia)}</Text>
               </Pressable>
             ))}
           </Card>
           <Small style={{ fontSize: 11 }}>
             Нажмите на участника — его публикации со ссылками и кто из команды прокомментировал и лайкнул каждую. «7/14» — поддержал 7 из 14
-            публикаций коллег за период.
+            публикаций коллег за период. Участники добавляют свои рилсы и посты ссылкой, а лайки и комментарии коллегам отмечают сами.
           </Small>
         </>
       ) : null}

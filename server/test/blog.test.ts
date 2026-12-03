@@ -192,6 +192,45 @@ describe('Блог', () => {
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/blog`, p.anna.accessToken)).status, 403);
   });
 
+  it('без Meta: своя публикация по ссылке, отметки коллег, удаление', async () => {
+    const add = (who: string, body: unknown) => call('POST', '/v1/me/blog/media', p[who].accessToken, body);
+    assert.equal((await add('vera', { url: 'https://example.com/reel/ABCDE' })).body.error, 'bad_link');
+    assert.equal((await add('vera', { url: 'https://www.instagram.com/vera.s/' })).body.error, 'bad_link');
+    assert.equal((await add('vera', { url: 'https://www.instagram.com/reel/AbC12' , date: '2001-01-01' })).body.error, 'bad_date');
+    const r = await add('vera', { url: 'instagram.com/vera.s/reel/DQx_Y-9kL1z/?igsh=abc' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.kind, 'reel');
+    assert.equal(r.body.permalink, 'https://www.instagram.com/reel/DQx_Y-9kL1z/');
+    const post = await add('vera', { url: 'https://www.instagram.com/p/CzPOST123/?img_index=1', kind: 'post' });
+    assert.equal(post.body.kind, 'post');
+    // повтор — своим и чужим
+    assert.equal((await add('vera', { url: 'https://instagram.com/reel/DQx_Y-9kL1z' })).status, 409);
+    assert.equal((await add('anna', { url: 'https://instagram.com/reel/DQx_Y-9kL1z' })).body.message, 'Эту публикацию уже добавил другой участник');
+    // коллеги отмечают лайк и комментарий
+    const id = r.body.id;
+    assert.equal((await call('PUT', `/v1/me/blog/media/${id}/comment`, p.anna.accessToken, { done: true })).status, 200);
+    assert.equal((await call('PUT', `/v1/me/blog/media/${id}/like`, p.anna.accessToken, { done: true })).status, 200);
+    assert.equal((await call('PUT', `/v1/me/blog/media/${id}/like`, p.vera.accessToken, { done: true })).body.error, 'own_media');
+    const mine = (await call('GET', '/v1/me/blog', p.vera.accessToken)).body;
+    const m = mine.media.find((x: J) => x.id === id);
+    assert.equal(m.manual, true);
+    assert.deepEqual([m.commented, m.liked], [['Анна И.'], ['Анна И.']]);
+    assert.ok(mine.counts.reels >= 1 && mine.counts.posts >= 1);
+    const feed = (await call('GET', '/v1/me/blog/feed', p.anna.accessToken)).body;
+    const f = feed.items.find((x: J) => x.id === id);
+    assert.deepEqual([f.myLike, f.myComment], [true, true]);
+    // снять комментарий
+    await call('PUT', `/v1/me/blog/media/${id}/comment`, p.anna.accessToken, { done: false });
+    assert.equal((await call('GET', '/v1/me/blog/feed', p.anna.accessToken)).body.items.find((x: J) => x.id === id).myComment, false);
+    // таблица тренера видит активных
+    const t = (await call('GET', `/v1/mod/streams/${streamId}/blog?period=week`, trainer.accessToken)).body;
+    assert.ok(t.active >= 1);
+    // удалить может только автор
+    assert.equal((await call('DELETE', `/v1/me/blog/media/${id}`, p.anna.accessToken)).status, 404);
+    assert.equal((await call('DELETE', `/v1/me/blog/media/${id}`, p.vera.accessToken)).status, 200);
+    assert.equal((await call('DELETE', `/v1/me/blog/media/${post.body.id}`, p.vera.accessToken)).status, 200);
+  });
+
   it('Meta: удаление данных по подписанному запросу и отключение', async () => {
     const payload = Buffer.from(JSON.stringify({ user_id: '1003', algorithm: 'HMAC-SHA256' })).toString('base64url');
     const sig = createHmac('sha256', 'secret-of-app').update(payload).digest('base64url');
