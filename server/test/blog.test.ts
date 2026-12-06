@@ -16,6 +16,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 // Подставной Instagram: код входа → ключ, ключ → аккаунт, публикации и комментарии
 const DAY = 864e5;
 const ago = (d: number) => new Date(Date.now() - d * DAY).toISOString();
+// свежие публикации — минуты назад, чтобы «эта неделя» не ломалась в ночь на понедельник
 const accounts: Record<string, { id: string; username: string }> = {
   anna: { id: '1001', username: 'anna.ivanova' },
   boris: { id: '1002', username: 'Boris_Petrov' },
@@ -23,13 +24,13 @@ const accounts: Record<string, { id: string; username: string }> = {
 };
 const mediaOf: Record<string, unknown[]> = {
   anna: [
-    { id: '9001', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/A1/', timestamp: ago(0.1), like_count: 50, comments_count: 3 },
-    { id: '9002', media_type: 'IMAGE', media_product_type: 'STORY', permalink: 'https://www.instagram.com/stories/x/', timestamp: ago(0.2) },
-    { id: '9003', media_type: 'CAROUSEL_ALBUM', media_product_type: 'FEED', permalink: 'https://www.instagram.com/p/A3/', timestamp: ago(0.3), like_count: 20, comments_count: 1 },
-    { id: '9004', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/A4/', timestamp: ago(0.4), like_count: 10, comments_count: 0 },
+    { id: '9001', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/A1/', timestamp: ago(1 / 1440), like_count: 50, comments_count: 3 },
+    { id: '9002', media_type: 'IMAGE', media_product_type: 'STORY', permalink: 'https://www.instagram.com/stories/x/', timestamp: ago(2 / 1440) },
+    { id: '9003', media_type: 'CAROUSEL_ALBUM', media_product_type: 'FEED', permalink: 'https://www.instagram.com/p/A3/', timestamp: ago(3 / 1440), like_count: 20, comments_count: 1 },
+    { id: '9004', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/A4/', timestamp: ago(4 / 1440), like_count: 10, comments_count: 0 },
     { id: '9005', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/OLD/', timestamp: ago(200) },
   ],
-  boris: [{ id: '9101', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/B1/', timestamp: ago(0.5), like_count: 5, comments_count: 0 }],
+  boris: [{ id: '9101', media_type: 'VIDEO', media_product_type: 'REELS', permalink: 'https://www.instagram.com/reel/B1/', timestamp: ago(5 / 1440), like_count: 5, comments_count: 0 }],
   vera: [],
 };
 const commentsOf: Record<string, unknown[]> = {
