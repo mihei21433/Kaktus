@@ -35,10 +35,8 @@ export function ProfileForm({
       header={header}
       footer={
         <>
-          {requireAccept && !canSubmit ? (
-            <Small style={{ textAlign: 'center', fontSize: 12 }}>
-              {!contractOk ? 'Напишите свой контракт' : 'Отметьте «Принимаю обязательства»'}
-            </Small>
+          {requireAccept && contractOk && !accepted ? (
+            <Small style={{ textAlign: 'center', fontSize: 12 }}>Отметьте «Принимаю обязательства»</Small>
           ) : null}
           <Button
             title={submitLabel}
@@ -59,7 +57,7 @@ export function ProfileForm({
       </View>
       <Field label="Моё видение" value={about} onChangeText={setAbout} placeholder="Я являюсь источником трансформированного мира сейчас" multiline maxLength={300} />
       <Caption>Мой контракт</Caption>
-      <Card style={{ gap: 12 }}>
+      <Card>
         <TextInput
           value={contract}
           onChangeText={setContract}
@@ -70,12 +68,12 @@ export function ProfileForm({
           placeholderTextColor={colors.textMuted}
           style={{ color: colors.text, fontSize: 15, minHeight: 100, textAlignVertical: 'top', padding: 0 }}
         />
-        {locked ? (
-          <Text style={{ color: colors.green, fontSize: 13 }}>✓ Обязательства приняты</Text>
-        ) : (
-          <Checkbox checked={accepted} onChange={setAccepted} label="Принимаю обязательства" />
-        )}
       </Card>
+      {locked ? (
+        <Text style={{ color: colors.green, fontSize: 13 }}>✓ Обязательства приняты</Text>
+      ) : (
+        <Checkbox checked={accepted} onChange={setAccepted} label="Принимаю обязательства" />
+      )}
     </Screen>
   );
 }
