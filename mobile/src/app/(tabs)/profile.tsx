@@ -35,11 +35,11 @@ export default function ProfileScreen() {
         </Card>
       ) : null}
       <Card style={{ gap: 6 }}>
-        <Caption color={colors.green}>Личный контракт</Caption>
+        <Caption color={colors.green}>Мой контракт</Caption>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{profile.contract || 'Не заполнен'}</Text>
       </Card>
       <Card style={{ gap: 6 }}>
-        <Caption>О себе</Caption>
+        <Caption>Моё видение</Caption>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{profile.about || 'Не заполнено'}</Text>
       </Card>
       <Card style={{ paddingVertical: 0 }}>

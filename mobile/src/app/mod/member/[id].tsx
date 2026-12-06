@@ -193,13 +193,13 @@ function OverviewTab({ d }: { d: Dossier }) {
         <Card style={{ gap: 6 }}>
           {d.member.contract ? (
             <>
-              <Caption color={colors.green}>Личный контракт</Caption>
+              <Caption color={colors.green}>Контракт</Caption>
               <Text style={{ color: colors.text, fontSize: 13 }}>{d.member.contract}</Text>
             </>
           ) : null}
           {d.member.about ? (
             <>
-              <Caption style={{ marginTop: 6 }}>О себе</Caption>
+              <Caption style={{ marginTop: 6 }}>Видение</Caption>
               <Text style={{ color: colors.text, fontSize: 13 }}>{d.member.about}</Text>
             </>
           ) : null}

@@ -214,7 +214,7 @@ export async function meRoutes(app: FastifyInstance, { db, files, auth, push }: 
       const n = splitName(b.name);
       await saveNames(db, req.userId, n.first, n.last);
     }
-    if (b.accepted && b.contract.trim().length < 3) throw badRequest('no_contract', 'Напишите личный контракт своими словами');
+    if (b.accepted && b.contract.trim().length < 3) throw badRequest('no_contract', 'Напишите свой контракт');
     if (b.phone?.trim()) await db.query('update users set contact_phone = $2 where id = $1', [req.userId, normalizePhone(b.phone)]);
     await db.query(
       `update users set

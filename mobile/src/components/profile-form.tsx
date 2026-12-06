@@ -37,7 +37,7 @@ export function ProfileForm({
         <>
           {requireAccept && !canSubmit ? (
             <Small style={{ textAlign: 'center', fontSize: 12 }}>
-              {!contractOk ? 'Напишите свой личный контракт' : 'Отметьте «Принимаю обязательства»'}
+              {!contractOk ? 'Напишите свой контракт' : 'Отметьте «Принимаю обязательства»'}
             </Small>
           ) : null}
           <Button
@@ -57,14 +57,8 @@ export function ProfileForm({
         {p.phone ? <Small>{p.phone}</Small> : null}
         {!state.demo ? <LinkButton title="Изменить имя, фамилию или телефон" color={colors.blue} onPress={() => router.push('/account')} /> : null}
       </View>
-      <Field label="О себе" value={about} onChangeText={setAbout} placeholder="Пара слов о себе и своей цели" multiline maxLength={300} />
-      <Caption>Личный контракт</Caption>
-      {!locked ? (
-        <Small style={{ fontSize: 12 }}>
-          Своими словами: что вы обещаете себе на время потока. Например: «Каждый день прохожу 10 000 шагов, ложусь до 23:00 и не ем
-          сладкое после шести».
-        </Small>
-      ) : null}
+      <Field label="Моё видение" value={about} onChangeText={setAbout} placeholder="Я являюсь источником трансформированного мира сейчас" multiline maxLength={300} />
+      <Caption>Мой контракт</Caption>
       <Card style={{ gap: 12 }}>
         <TextInput
           value={contract}
@@ -72,7 +66,7 @@ export function ProfileForm({
           multiline
           editable={!locked}
           maxLength={1000}
-          placeholder="Я обязуюсь…"
+          placeholder="Я есть…"
           placeholderTextColor={colors.textMuted}
           style={{ color: colors.text, fontSize: 15, minHeight: 100, textAlignVertical: 'top', padding: 0 }}
         />
