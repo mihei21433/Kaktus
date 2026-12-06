@@ -139,9 +139,20 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
         if (busy) return busy;
         const target = (await accounts.loadAccounts()).find((a) => a.id === id);
         if (!target) return 'Аккаунт не найден';
+        // сначала получаем вход в выбранный аккаунт; без связи ничего не меняем — текущий вход и список остаются
+        let next: Awaited<ReturnType<typeof api.exchangeRefresh>>;
+        try {
+          next = await api.exchangeRefresh(target.refreshToken);
+        } catch (e) {
+          if (e instanceof api.ApiError && e.status === 401) {
+            await accounts.forgetAccount(id);
+            return 'Вход в этот аккаунт устарел — войдите по личному коду';
+          }
+          return 'Нет связи с сервером — попробуйте через минуту';
+        }
         await rememberCurrent();
         await accounts.forgetAccount(id);
-        api.setSession({ accessToken: '', refreshToken: target.refreshToken });
+        api.setSession(next);
         setState((s) => ({ ...initialState(), consent: s.consent }));
         setLoggedIn(true);
         await refresh();

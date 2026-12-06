@@ -91,6 +91,12 @@ async function tryRefresh(): Promise<boolean> {
   return refreshing;
 }
 
+/** Обменять сохранённый ключ продления на новый вход, не трогая текущую сессию (переключение аккаунтов). */
+export async function exchangeRefresh(refreshToken: string): Promise<Session> {
+  const t = await raw('POST', '/v1/auth/refresh', { refreshToken });
+  return { accessToken: t.accessToken, refreshToken: t.refreshToken };
+}
+
 /** Запрос от имени пользователя; при устаревшем токене один раз обновляет его. */
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   if (!session) throw new ApiError(401, 'unauthorized', 'Нужно войти');
