@@ -113,6 +113,20 @@ export class AuthService {
     return new SignJWT({ b: blankId }).setProtectedHeader({ alg: 'HS256' }).setAudience('blank').setExpirationTime('10m').sign(this.key);
   }
 
+  /** Подписанная ссылка на фото Make Over (30 минут: экран с фото открыт дольше, чем бланк). */
+  async makeoverToken(photoId: string): Promise<string> {
+    return new SignJWT({ p: photoId }).setProtectedHeader({ alg: 'HS256' }).setAudience('makeover').setExpirationTime('30m').sign(this.key);
+  }
+
+  async verifyMakeoverToken(token: string): Promise<string> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'], audience: 'makeover' });
+      return String(payload.p);
+    } catch {
+      throw new ApiError(403, 'link_expired', 'Ссылка на фото устарела');
+    }
+  }
+
   /** Ссылка на выгрузку потока в Excel: 10 минут, только для этого модератора и потока. */
   async exportToken(streamId: string, userId: string): Promise<string> {
     return new SignJWT({ s: streamId, u: userId }).setProtectedHeader({ alg: 'HS256' }).setAudience('export').setExpirationTime('10m').sign(this.key);

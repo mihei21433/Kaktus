@@ -23,9 +23,10 @@ import { InstagramClient } from './instagram/client.js';
 import { blogRoutes, instagramPublicRoutes } from './routes/blog.js';
 import { calendarRoutes } from './routes/calendar.js';
 import { folderRoutes } from './routes/folder.js';
+import { makeoverRoutes } from './routes/makeover.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
-export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export))\/)[^/?]+/, '$1***');
+export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export|makeover))\/)[^/?]+/, '$1***');
 
 export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; messenger?: Messenger; push?: Push; igFetch?: typeof fetch } = {}) {
   const app = Fastify({
@@ -109,6 +110,16 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
       .send(f.stream);
   });
 
+  // Фото Make Over по подписанной ссылке: её выдаёт сервер участнику и команде его потока
+  app.get('/v1/files/makeover/:token', async (req, reply) => {
+    const { token } = req.params as { token: string };
+    const id = await deps.auth.verifyMakeoverToken(token);
+    const [p] = await db.query<{ file_path: string }>('select file_path from makeover_photos where id = $1', [id]);
+    if (!p || !(await deps.files.exists(p.file_path))) throw new ApiError(404, 'not_found', 'Фото не найдено');
+    const f = deps.files.open(p.file_path);
+    return reply.header('Content-Type', f.type).header('Cache-Control', 'private, max-age=1800').send(f.stream);
+  });
+
   // Выгрузка потока в Excel по ссылке на 10 минут. Доступ к потоку проверяется заново; выгрузка — в журналах участников
   app.get('/v1/files/export/:token', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req, reply) => {
     const { token } = req.params as { token: string };
@@ -160,6 +171,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
         await blogRoutes(r, deps);
         await folderRoutes(r, deps);
         await calendarRoutes(r, deps);
+        await makeoverRoutes(r, deps);
       });
     },
     { prefix: '/v1' },

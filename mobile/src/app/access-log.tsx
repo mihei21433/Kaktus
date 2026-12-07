@@ -14,6 +14,7 @@ const KIND: Record<string, string> = {
   audio: 'голосовое заявление',
   index: 'индекс здоровья в сводной таблице потока',
   export: 'выгрузка потока в Excel',
+  makeover: 'фото Make Over',
 };
 
 /** Журнал: когда модератор открывал ваши данные о здоровье (обещано в согласии). */
@@ -21,7 +22,7 @@ export default function AccessLog() {
   const { data, error, loading, reload } = useQuery<{ at: string; kind: string; moderator: string }[]>('/v1/me/access-log');
   return (
     <Screen header={<Header title="Журнал доступа" onBack={() => router.back()} />}>
-      <Small>Каждое обращение модератора к вашим данным о здоровье записывается сюда.</Small>
+      <Small>Каждое обращение модератора к вашим данным о здоровье и фото Make Over записывается сюда.</Small>
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
       {data && !data.length ? <EmptyState title="Обращений пока не было" /> : null}
       {data?.map((r, i) => (

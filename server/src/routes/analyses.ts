@@ -23,7 +23,7 @@ async function userSex(q: Queryable, userId: string): Promise<Sex | null> {
 }
 
 /** Модератор открыл данные о здоровье участника — запись в журнал (обещано в согласии). */
-export async function logAccess(q: Queryable, moderatorId: string, membershipId: string, kind: 'dossier' | 'analyses' | 'blank' | 'audio' | 'index' | 'export') {
+export async function logAccess(q: Queryable, moderatorId: string, membershipId: string, kind: 'dossier' | 'analyses' | 'blank' | 'audio' | 'index' | 'export' | 'makeover') {
   await q.query('insert into access_log (moderator_id, membership_id, kind) values ($1, $2, $3)', [moderatorId, membershipId, kind]);
 }
 

@@ -96,6 +96,15 @@ export class FileStore {
     return rel;
   }
 
+  /** Фото Make Over: у каждого участника своя папка (удаляется вместе с участием). */
+  async saveMakeover(membershipId: string, ext: string, data: Buffer): Promise<string> {
+    const rel = path.join('makeover', membershipId, `${randomBytes(8).toString('hex')}.${ext}`);
+    const abs = this.abs(rel);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, data);
+    return rel;
+  }
+
   /** Фото профиля: имя файла случайное и длинное — ссылку нельзя угадать; при смене фото меняется. */
   async saveAvatar(data: Buffer): Promise<string> {
     const rel = path.join('avatars', `${randomBytes(16).toString('hex')}.jpg`);
@@ -110,7 +119,7 @@ export class FileStore {
   }
 
   async removeMembership(membershipId: string) {
-    for (const dir of ['voice', 'blanks']) {
+    for (const dir of ['voice', 'blanks', 'makeover']) {
       await rm(this.abs(path.join(dir, membershipId)), { recursive: true, force: true });
     }
   }
