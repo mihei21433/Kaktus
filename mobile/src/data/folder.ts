@@ -10,7 +10,15 @@ import { useCallback, useState } from 'react';
 import { api, ApiError } from './api';
 
 export type FolderSection = { id: string; title: string; body: string };
-export type Folder = { canEdit: boolean; sections: FolderSection[] };
+export type Folder = { canEdit: boolean; number?: number; sections: FolderSection[] };
+
+/** Подставляет номер потока вместо меток {N}, {N+1}, {N+2}, {N-1}. Без номера текст не меняется. */
+export function vpFill(text: string, n: number | undefined): string {
+  if (n == null) return text;
+  return text.replace(/\{N(?:\s*([+-])\s*(\d+))?\}/g, (_, sign: string | undefined, d: string | undefined) =>
+    String(sign ? n + (sign === '+' ? 1 : -1) * Number(d) : n),
+  );
+}
 
 const KEY = 'kaktus.vp-folder.v1';
 let memory: Folder | null = null;

@@ -5,7 +5,7 @@ import { View } from 'react-native';
 
 import { VpText } from '@/components/vp-folder';
 import { ApiError } from '@/data/api';
-import { folderApi, useFolder } from '@/data/folder';
+import { folderApi, useFolder, vpFill } from '@/data/folder';
 import { Button, Caption, Card, ConfirmDialog, Field, Header, Screen, Small } from '@/ui';
 import { colors } from '@/theme';
 
@@ -15,10 +15,10 @@ export default function FolderEditScreen() {
   const list = data?.sections ?? [];
   const index = list.findIndex((s) => s.id === id);
   const section = index >= 0 ? list[index] : undefined;
-  return data ? <Editor key={section?.id ?? 'new'} id={section?.id ?? null} index={index} count={list.length} title={section?.title ?? ''} body={section?.body ?? ''} canEdit={data.canEdit} /> : <Screen header={<Header title="Папка VP" onBack={() => router.back()} />}><Small>Загружаем…</Small></Screen>;
+  return data ? <Editor key={section?.id ?? 'new'} id={section?.id ?? null} index={index} count={list.length} title={section?.title ?? ''} body={section?.body ?? ''} canEdit={data.canEdit} number={data.number} /> : <Screen header={<Header title="Папка VP" onBack={() => router.back()} />}><Small>Загружаем…</Small></Screen>;
 }
 
-function Editor(p: { id: string | null; index: number; count: number; title: string; body: string; canEdit: boolean }) {
+function Editor(p: { id: string | null; index: number; count: number; title: string; body: string; canEdit: boolean; number?: number }) {
   const [title, setTitle] = useState(p.title);
   const [body, setBody] = useState(p.body);
   const [busy, setBusy] = useState(false);
@@ -50,19 +50,20 @@ function Editor(p: { id: string | null; index: number; count: number; title: str
 
   return (
     <Screen header={<Header title={p.id ? 'Изменить раздел' : 'Новый раздел'} onBack={() => router.back()} />}>
-      <Field label="Название" value={title} onChangeText={setTitle} maxLength={120} placeholder="Например: Правила VECTOR PRO 62" />
+      <Field label="Название" value={title} onChangeText={setTitle} maxLength={120} placeholder="Например: Правила VECTOR PRO {N}" />
       <Field label="Текст" value={body} onChangeText={setBody} multiline maxLength={20000} style={{ minHeight: 260 }} placeholder="Текст раздела" />
       <Card style={{ gap: 4 }}>
         <Caption>Как оформить</Caption>
         <Small style={{ fontSize: 12 }}>Пустая строка — новый абзац.</Small>
         <Small style={{ fontSize: 12 }}>«# Заголовок» в начале строки — подзаголовок.</Small>
         <Small style={{ fontSize: 12 }}>**текст** — жирный.</Small>
+        <Small style={{ fontSize: 12 }}>{'{N}'} — номер потока (берётся из названия), {'{N+1}'}, {'{N+2}'} — следующие потоки.</Small>
         <Small style={{ fontSize: 12 }}>Строка «::треугольник» — схема «Гипотеза → Действие → Анализ».</Small>
       </Card>
       <Button title={preview ? 'Скрыть предпросмотр' : 'Предпросмотр'} variant="secondary" onPress={() => setPreview(!preview)} />
       {preview ? (
         <Card background="#141414" borderColor="#2A2A2A">
-          <VpText body={body} />
+          <VpText body={vpFill(body, p.number)} />
         </Card>
       ) : null}
       {error ? <Small color={colors.red}>{error}</Small> : null}

@@ -70,7 +70,8 @@ describe('Папка VP', () => {
     const f = a.body as unknown as Folder;
     assert.equal(f.canEdit, false);
     assert.equal(f.sections.length, 12);
-    assert.equal(f.sections[0].title, 'Видение и цель VECTOR PRO 61');
+    assert.equal(f.sections[0].title, 'Видение и цель VECTOR PRO {N}');
+    assert.equal((f as unknown as { number: number }).number, 61, 'без потока — номер образца');
     const m = (await call('GET', '/v1/folder', mod.accessToken)).body as unknown as Folder;
     assert.equal(m.canEdit, false);
     assert.equal(m.sections.length, 12, 'исходная папка кладётся один раз');
@@ -101,5 +102,18 @@ describe('Папка VP', () => {
     assert.equal(a.sections[0].title, 'Видение VP 62');
     assert.equal(a.sections[0].body, 'Новый текст');
     assert.equal((await call('PUT', `/v1/folder/sections/${first}`, owner.accessToken, { title: '  ', body: '' })).status, 400, 'пустой заголовок нельзя');
+  });
+
+  it('номер для меток: участник — свой поток, команда — свой, тренер — самый новый', async () => {
+    const num = async (tok: string) => ((await call('GET', '/v1/folder', tok)).body as unknown as { number: number }).number;
+    const a = (await call('POST', '/v1/mod/streams', trainer.accessToken, { name: 'Vector Pro 62', requireApproval: false })).body;
+    await db.query(`update streams set created_at = now() - interval '1 day' where id = $1`, [a.id]);
+    await call('POST', '/v1/mod/streams', trainer.accessToken, { name: 'VP63', requireApproval: false });
+    await call('POST', '/v1/me/consent', anna.accessToken, { version: 'v1' });
+    assert.equal((await call('POST', '/v1/me/join', anna.accessToken, { code: a.code })).status, 200);
+    await db.query(`insert into stream_moderators (stream_id, user_id, role) values ($1, $2, 'moderator')`, [a.id, mod.userId]);
+    assert.equal(await num(anna.accessToken), 62);
+    assert.equal(await num(mod.accessToken), 62);
+    assert.equal(await num(trainer.accessToken), 63);
   });
 });

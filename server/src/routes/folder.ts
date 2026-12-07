@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { platformRole } from '../access.js';
+import { streamNumber } from '../calendar-program.js';
 import type { Deps } from '../context.js';
 import type { Db, Queryable } from '../db/index.js';
 import { DEFAULT_FOLDER } from '../folder-default.js';
@@ -36,9 +37,32 @@ async function requireEditor(db: Queryable, userId: string) {
   if (!(await platformRole(db, userId))) throw forbidden('Менять папку могут тренер и владелец');
 }
 
+/**
+ * Номер потока для меток {N}, {N+1}, {N+2} в тексте папки:
+ * участник — свой поток; команда — самый новый поток, где работает; тренер и владелец — самый новый действующий поток.
+ */
+async function numberFor(db: Db, userId: string): Promise<number> {
+  const [r] = await db.query<{ name: string }>(
+    `select name from (
+       (select s.name, 1 as pri, s.created_at from memberships m join streams s on s.id = m.stream_id
+         where m.user_id = $1 and m.status = 'approved' order by s.created_at desc limit 1)
+       union all
+       (select s.name, 2, s.created_at from stream_moderators sm join streams s on s.id = sm.stream_id
+         where sm.user_id = $1 and s.archived_at is null order by s.created_at desc limit 1)
+       union all
+       (select s.name, 3, s.created_at from streams s
+         where s.archived_at is null and exists (select 1 from users u where u.id = $1 and u.platform_role is not null)
+         order by s.created_at desc limit 1)
+     ) x order by pri limit 1`,
+    [userId],
+  );
+  return streamNumber(r?.name ?? '');
+}
+
 async function view(db: Db, userId: string) {
   const rows = await sections(db);
   return {
+    number: await numberFor(db, userId),
     canEdit: !!(await platformRole(db, userId)),
     updatedAt: rows.reduce<Date | null>((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null),
     sections: rows.map((r) => ({ id: r.id, title: r.title, body: r.body })),

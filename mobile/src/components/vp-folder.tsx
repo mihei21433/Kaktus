@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { Fragment } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 
-import { useFolder } from '@/data/folder';
+import { useFolder, vpFill } from '@/data/folder';
 import { Card, Ionicons, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -122,7 +122,7 @@ export function FolderScreen() {
         <>
           {first ? (
             <Card background="#141414" borderColor="#2A2A2A" style={{ gap: 10 }} onPress={() => router.push({ pathname: '/folder/[id]', params: { id: first.id } })}>
-              <VpText body={first.body} />
+              <VpText body={vpFill(first.body, data.number)} />
             </Card>
           ) : null}
 
@@ -144,7 +144,7 @@ export function FolderScreen() {
                   opacity: pressed ? 0.85 : 1,
                 })}>
                 <Text style={{ width: 26, color: GOLD, fontSize: 14, fontWeight: '700' }}>{String(i + 2).padStart(2, '0')}</Text>
-                <Text style={{ flex: 1, color: colors.text, fontSize: 15, fontWeight: '600' }}>{s.title}</Text>
+                <Text style={{ flex: 1, color: colors.text, fontSize: 15, fontWeight: '600' }}>{vpFill(s.title, data.number)}</Text>
                 <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
               </Pressable>
             ))}
