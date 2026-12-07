@@ -60,6 +60,13 @@ export function loadConfig(overrides: Partial<Record<string, string>> = {}) {
     /** ИИ-разбор Make Over (Anthropic): без ключа кнопка «Разобрать» отвечает «не настроено» */
     anthropic: { apiKey: get('ANTHROPIC_API_KEY') ?? '', model: get('MAKEOVER_AI_MODEL') ?? 'claude-opus-5-5' },
     gemini: { apiKey: get('GEMINI_API_KEY') ?? '', model: get('MAKEOVER_IMAGE_MODEL') ?? 'gemini-2.5-flash-image' },
+    /** OpenAI для Make Over (ИИ-разбор и примерка). Если ключ задан — используется вместо Anthropic и Gemini. */
+    openai: {
+      apiKey: get('OPENAI_API_KEY') ?? '',
+      textModel: get('OPENAI_TEXT_MODEL') ?? '',
+      imageModel: get('OPENAI_IMAGE_MODEL') ?? '',
+      baseUrl: get('OPENAI_BASE_URL') ?? 'https://api.openai.com/v1',
+    },
   };
 }
 

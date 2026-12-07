@@ -601,3 +601,97 @@ describe('Make Over: клиент Gemini', () => {
     await assert.rejects(busy.generate({ photo: JPG, prompt: 'x' }), (e) => e instanceof LookImageFailed && e.status === 429);
   });
 });
+
+describe('Make Over: клиент OpenAI', () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const MODELS = {
+    data: [
+      { id: 'gpt-4.1', created: 1 },
+      { id: 'gpt-6.2-sol', created: 9 },
+      { id: 'gpt-6.2-sol-mini', created: 10 },
+      { id: 'gpt-6.2-pro', created: 11 },
+      { id: 'gpt-realtime-2', created: 12 },
+      { id: 'gpt-image-1', created: 2 },
+      { id: 'gpt-image-2', created: 8 },
+      { id: 'gpt-image-2-mini', created: 9 },
+    ],
+  };
+  const cfg = { apiKey: 'sk-test', textModel: '', imageModel: '', baseUrl: 'https://api.openai.test/v1' };
+  const sample: LookResult = {
+    photoQuality: { ok: true, issues: [] },
+    color: { season: 'soft-summer', confidence: 'medium', undertone: 'cool', contrast: 'low', depth: 'medium', chroma: 'soft', why: 'Мягкий контраст', alternative: null },
+    face: { shape: 'овал', features: 'глаза' },
+    hair: { cuts: ['Каре'], colors: ['Пепельный'], avoid: '—', masterNote: 'Каре до плеч' },
+    brows: 'мягкая форма',
+    makeupOrGrooming: 'нюд',
+    skin: 'увлажнение',
+    style: { direction: 'clean-aesthetic', why: 'лёгкость', silhouettes: ['прямой'], keyPieces: ['белая рубашка'], avoid: '—' },
+    first14: ['Стрижка'],
+    summary: 'Готово',
+  };
+
+  it('без ключа клиента нет; модели выбираются из доступных', async () => {
+    const { createOpenAi, pickImageModel, pickTextModel } = await import('../src/makeover-openai.js');
+    assert.equal(createOpenAi({ ...cfg, apiKey: '' }), null);
+    assert.equal(pickTextModel(MODELS.data), 'gpt-6.2-sol', 'самая новая основная, без mini, pro и realtime');
+    assert.equal(pickImageModel(MODELS.data), 'gpt-image-2');
+  });
+
+  it('разбор: фото и строгая схема уходят в chat/completions, ответ проверяется', async () => {
+    const { createOpenAi } = await import('../src/makeover-openai.js');
+    const sent: { url: string; body?: Record<string, unknown>; auth?: string }[] = [];
+    const fetchFn = (async (url: string, init: RequestInit = {}) => {
+      sent.push({ url, auth: (init.headers as Record<string, string>)?.Authorization, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/models')) return json(MODELS);
+      return json({ choices: [{ message: { content: JSON.stringify(sample) } }] });
+    }) as unknown as typeof fetch;
+    const ai = createOpenAi(cfg, fetchFn)!;
+    const out = await ai.analyzer.analyze({ photos: [{ shot: 'front', data: JPG }], sex: 'female' });
+    assert.equal(out.color.season, 'soft-summer');
+    const req = sent.find((s) => s.url.endsWith('/chat/completions'))!;
+    assert.equal(req.auth, 'Bearer sk-test');
+    assert.equal(req.body?.model, 'gpt-6.2-sol');
+    const rf = req.body?.response_format as { json_schema: { strict: boolean; schema: { required: string[]; additionalProperties: boolean } } };
+    assert.equal(rf.json_schema.strict, true);
+    assert.equal(rf.json_schema.schema.additionalProperties, false);
+    assert.ok(rf.json_schema.schema.required.includes('summary'));
+    const user = (req.body?.messages as { content: { type: string; image_url?: { url: string } }[] }[])[1];
+    assert.match(user.content.find((c) => c.type === 'image_url')!.image_url!.url, /^data:image\/jpeg;base64,/);
+    // кроме фото — только подписи кадров и пол
+    assert.deepEqual(user.content.filter((c) => c.type === 'text').length, 2);
+  });
+
+  it('разбор: отказ — понятная ошибка, 429 — перегрузка', async () => {
+    const { createOpenAi, OpenAiError } = await import('../src/makeover-openai.js');
+    const refusal = createOpenAi({ ...cfg, textModel: 'm' }, (async () => json({ choices: [{ message: { content: null, refusal: 'no' } }] })) as unknown as typeof fetch)!;
+    await assert.rejects(refusal.analyzer.analyze({ photos: [{ shot: 'front', data: JPG }], sex: null }), LookAiError);
+    const busy = createOpenAi({ ...cfg, textModel: 'm' }, (async () => json({ error: { message: 'rate' } }, 429)) as unknown as typeof fetch)!;
+    await assert.rejects(busy.analyzer.analyze({ photos: [{ shot: 'front', data: JPG }], sex: null }), (e) => e instanceof OpenAiError && e.status === 429);
+  });
+
+  it('примерка: фото уходит в images/edits; неизвестные настройки — повтор попроще; модерация — отказ', async () => {
+    const { createOpenAi } = await import('../src/makeover-openai.js');
+    const png = await (await import('sharp')).default({ create: { width: 8, height: 8, channels: 3, background: '#0c0' } }).png().toBuffer();
+    const forms: FormData[] = [];
+    const fetchFn = (async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/models')) return json(MODELS);
+      const f = init.body as FormData;
+      forms.push(f);
+      if (f.get('input_fidelity')) return json({ error: { message: "Unknown parameter: 'input_fidelity'." } }, 400);
+      return json({ data: [{ b64_json: png.toString('base64') }] });
+    }) as unknown as typeof fetch;
+    const ai = createOpenAi(cfg, fetchFn)!;
+    const out = await ai.imager.generate({ photo: JPG, prompt: 'hair' });
+    assert.equal(out[0], 0xff, 'результат — JPEG');
+    assert.equal(forms.length, 2);
+    assert.equal(forms[1].get('model'), 'gpt-image-2');
+    assert.equal(forms[1].get('prompt'), 'hair');
+    assert.ok(forms[1].get('image') instanceof Blob);
+
+    const blocked = createOpenAi({ ...cfg, imageModel: 'gpt-image-2' }, (async () =>
+      json({ error: { message: 'Your request was rejected by the safety system.', code: 'moderation_blocked' } }, 400)) as unknown as typeof fetch)!;
+    await assert.rejects(blocked.imager.generate({ photo: JPG, prompt: 'x' }), LookImageDeclined);
+    const busy = createOpenAi({ ...cfg, imageModel: 'gpt-image-2' }, (async () => json({ error: { message: 'busy' } }, 503)) as unknown as typeof fetch)!;
+    await assert.rejects(busy.imager.generate({ photo: JPG, prompt: 'x' }), (e) => e instanceof LookImageFailed && e.status === 503);
+  });
+});

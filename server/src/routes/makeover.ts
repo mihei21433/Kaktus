@@ -14,6 +14,7 @@ import { ApiError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId } from '../lib/validate.js';
 import { LookAiError } from '../makeover-ai.js';
+import { OpenAiError } from '../makeover-openai.js';
 import { type LookKind, LookImageDeclined, lookLabel, lookOptions, lookPrompt } from '../makeover-image.js';
 import {
   AI_PER_DAY,
@@ -95,7 +96,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
 
   /* ---------- Примерка образа (этап 3) ---------- */
 
-  /** Согласие на передачу фото Make Over в сервис генерации изображений (Google, США). */
+  /** Согласие на передачу фото Make Over в сервис генерации изображений (OpenAI, США). */
   app.post('/me/makeover/looks-consent', async (req) => {
     const { membership } = await requireMember(db, req.userId);
     await db.query(
@@ -215,7 +216,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
 
   /* ---------- ИИ-разбор (этап 2) ---------- */
 
-  /** Согласие на передачу фото Make Over в Anthropic (США) для разбора. */
+  /** Согласие на передачу фото Make Over в сервис ИИ (OpenAI, США) для разбора. */
   app.post('/me/makeover/ai-consent', async (req) => {
     const { membership } = await requireMember(db, req.userId);
     await db.query(
@@ -236,7 +237,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
   });
 
   /**
-   * Разобрать образ: последние фото каждого кадра (анфас обязателен) уходят в Claude.
+   * Разобрать образ: последние фото каждого кадра (анфас обязателен) уходят в сервис ИИ (OpenAI).
    * Ответ идёт до пары минут, поэтому разбор выполняется в фоне: сразу отвечаем 202,
    * приложение опрашивает GET /me/makeover, пока статус «pending».
    * Не больше AI_PER_DAY обращений за сутки — сервис платный.
@@ -276,10 +277,12 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
       } catch (e) {
         let message = 'Сервис ИИ не ответил. Попробуйте ещё раз';
         if (e instanceof LookAiError) message = e.message;
-        else if (e instanceof Anthropic.RateLimitError) message = 'Сервис ИИ перегружен. Попробуйте через пару минут';
-        else if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+        else if (e instanceof Anthropic.RateLimitError || (e instanceof OpenAiError && (e.status === 429 || e.status >= 500))) {
+          message = 'Сервис ИИ перегружен. Попробуйте через пару минут';
+          log.warn(e, 'ИИ-разбор: сервис перегружен');
+        } else if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || (e instanceof OpenAiError && [401, 403].includes(e.status))) {
           message = 'ИИ-разбор временно недоступен';
-          log.error(e, 'ИИ-разбор: ключ Anthropic не принят');
+          log.error(e, 'ИИ-разбор: ключ сервиса ИИ не принят');
         } else log.error(e, 'ИИ-разбор: ошибка');
         // ответ без разбора (отказ) засчитывается в лимит; сбой сервиса — нет
         if (!(e instanceof LookAiError)) await db.query('delete from makeover_ai_runs where id = $1', [run.id]);

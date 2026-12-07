@@ -128,7 +128,7 @@ export const AI_PER_DAY = 3;
 /** Разбор, который «идёт» дольше этого, считается прерванным (например, сервер перезапускали). */
 export const AI_STALE_MINUTES = 10;
 /** Редакция текстов согласий внутри Make Over (на фото и на ИИ) — пишется в журнал согласий. */
-export const MAKEOVER_CONSENT_VERSION = '2026-12-07';
+export const MAKEOVER_CONSENT_VERSION = '2026-12-08';
 /** Картинок примерки на участника: за сутки и за всю программу (каждая платная). */
 export const LOOKS_PER_DAY = 6;
 export const LOOKS_TOTAL = 40;

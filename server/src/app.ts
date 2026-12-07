@@ -26,6 +26,7 @@ import { folderRoutes } from './routes/folder.js';
 import { makeoverRoutes } from './routes/makeover.js';
 import { createLookAnalyzer, type LookAnalyzer } from './makeover-ai.js';
 import { createLookImager, type LookImager } from './makeover-image.js';
+import { createOpenAi } from './makeover-openai.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
 export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export|makeover))\/)[^/?]+/, '$1***');
@@ -51,6 +52,7 @@ export async function buildApp(
     maxParamLength: 1000,
   });
   const messenger = opts.messenger ?? createMessenger(cfg, app.log);
+  const openAi = createOpenAi(cfg.openai);
   const deps: Deps = {
     db,
     cfg,
@@ -59,8 +61,9 @@ export async function buildApp(
     push: opts.push ?? createPush(db, cfg, app.log),
     files: new FileStore(cfg.uploadDir),
     ig: new InstagramClient(cfg.instagram, opts.igFetch),
-    lookAi: opts.lookAi !== undefined ? opts.lookAi : createLookAnalyzer(cfg.anthropic),
-    lookImager: opts.lookImager !== undefined ? opts.lookImager : createLookImager(cfg.gemini),
+    // Make Over: OpenAI, если задан его ключ; иначе прежние Anthropic (разбор) и Gemini (примерка)
+    lookAi: opts.lookAi !== undefined ? opts.lookAi : (openAi?.analyzer ?? createLookAnalyzer(cfg.anthropic)),
+    lookImager: opts.lookImager !== undefined ? opts.lookImager : (openAi?.imager ?? createLookImager(cfg.gemini)),
   };
 
   // Аудио приходит «как есть» (тело запроса = файл)
