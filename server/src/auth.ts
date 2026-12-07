@@ -113,15 +113,15 @@ export class AuthService {
     return new SignJWT({ b: blankId }).setProtectedHeader({ alg: 'HS256' }).setAudience('blank').setExpirationTime('10m').sign(this.key);
   }
 
-  /** Подписанная ссылка на фото Make Over (30 минут: экран с фото открыт дольше, чем бланк). */
-  async makeoverToken(photoId: string): Promise<string> {
-    return new SignJWT({ p: photoId }).setProtectedHeader({ alg: 'HS256' }).setAudience('makeover').setExpirationTime('30m').sign(this.key);
+  /** Подписанная ссылка на фото Make Over или картинку примерки (30 минут: экран с фото открыт дольше, чем бланк). */
+  async makeoverToken(photoId: string, kind: 'photo' | 'look' = 'photo'): Promise<string> {
+    return new SignJWT(kind === 'look' ? { p: photoId, k: 'look' } : { p: photoId }).setProtectedHeader({ alg: 'HS256' }).setAudience('makeover').setExpirationTime('30m').sign(this.key);
   }
 
-  async verifyMakeoverToken(token: string): Promise<string> {
+  async verifyMakeoverToken(token: string): Promise<{ id: string; kind: 'photo' | 'look' }> {
     try {
       const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'], audience: 'makeover' });
-      return String(payload.p);
+      return { id: String(payload.p), kind: payload.k === 'look' ? 'look' : 'photo' };
     } catch {
       throw new ApiError(403, 'link_expired', 'Ссылка на фото устарела');
     }

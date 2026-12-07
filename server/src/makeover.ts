@@ -5,6 +5,7 @@
 import type { Queryable } from './db/index.js';
 import type { AuthService } from './auth.js';
 import { diffDaysKeys } from './lib/time.js';
+import { lookOptions } from './makeover-image.js';
 
 export const CHECKPOINTS = [1, 14, 30, 60, 90] as const;
 export const MARK_CHECKPOINTS = [14, 30, 60, 90] as const;
@@ -122,21 +123,32 @@ export function streamPlan(plan: unknown): { plan: PlanDay[]; custom: boolean } 
   return { plan: DEFAULT_PLAN, custom: false };
 }
 
-/** Всё о Make Over участника: и для него самого, и для команды потока. Ссылки на фото — на 30 минут. */
 /** ИИ-разборов на участника за сутки: сервис платный. */
 export const AI_PER_DAY = 3;
 /** Разбор, который «идёт» дольше этого, считается прерванным (например, сервер перезапускали). */
 export const AI_STALE_MINUTES = 10;
 /** Редакция текстов согласий внутри Make Over (на фото и на ИИ) — пишется в журнал согласий. */
 export const MAKEOVER_CONSENT_VERSION = '2026-12-07';
+/** Картинок примерки на участника: за сутки и за всю программу (каждая платная). */
+export const LOOKS_PER_DAY = 6;
+export const LOOKS_TOTAL = 40;
 
-export async function buildMakeover(q: Queryable, auth: AuthService, membershipId: string, streamId: string, today: string, aiAvailable = false) {
+/** Всё о Make Over участника: и для него самого, и для команды потока. Ссылки на фото — на 30 минут. */
+
+export async function buildMakeover(
+  q: Queryable,
+  auth: AuthService,
+  membershipId: string,
+  streamId: string,
+  today: string,
+  avail: { ai: boolean; looks: boolean } = { ai: false, looks: false },
+) {
   const [s] = await q.query<{ makeover_start: string | null; makeover_plan: unknown }>(
     'select makeover_start::text as makeover_start, makeover_plan from streams where id = $1',
     [streamId],
   );
-  const [p] = await q.query<{ photo_consent_at: Date | null; ai_consent_at: Date | null; season: string | null; season_confirmed: boolean }>(
-    'select photo_consent_at, ai_consent_at, season, season_confirmed from makeover_profiles where membership_id = $1',
+  const [p] = await q.query<{ photo_consent_at: Date | null; ai_consent_at: Date | null; looks_consent_at: Date | null; season: string | null; season_confirmed: boolean }>(
+    'select photo_consent_at, ai_consent_at, looks_consent_at, season, season_confirmed from makeover_profiles where membership_id = $1',
     [membershipId],
   );
   const photos = await q.query<{ id: string; checkpoint: number; shot: string; created_at: Date }>(
@@ -174,7 +186,7 @@ export async function buildMakeover(q: Queryable, auth: AuthService, membershipI
     ),
     marks,
     index: beautyIndex(marks),
-    aiAvailable,
+    aiAvailable: avail.ai,
     aiConsent: !!p?.ai_consent_at,
     ai: ai ? { id: ai.id, model: ai.model, createdAt: ai.created_at, result: ai.result } : null,
     aiLeft: Math.max(0, AI_PER_DAY - (await aiRunsToday(q, membershipId))),
@@ -184,15 +196,65 @@ export async function buildMakeover(q: Queryable, auth: AuthService, membershipI
         : last.status === 'pending' && !last.stale
           ? { status: 'pending' as const, error: null, createdAt: last.created_at }
           : { status: 'failed' as const, error: last.error ?? 'Разбор прервался. Попробуйте ещё раз', createdAt: last.created_at },
+    ...(await buildLooks(q, auth, membershipId, avail.looks, !!p?.looks_consent_at, (ai?.result ?? null) as Parameters<typeof lookOptions>[1])),
   };
 }
 
-/** Сколько обращений к ИИ было за последние сутки (для лимита AI_PER_DAY). */
-export async function aiRunsToday(q: Queryable, membershipId: string) {
-  const [{ n }] = await q.query<{ n: number }>(
-    `select count(*)::int as n from makeover_ai_runs where membership_id = $1 and created_at > now() - interval '1 day'`,
+/** Примерка образа: картинки (новые сверху), что можно примерить и сколько осталось. */
+async function buildLooks(q: Queryable, auth: AuthService, membershipId: string, available: boolean, consent: boolean, ai: Parameters<typeof lookOptions>[1]) {
+  const rows = await q.query<{
+    id: string;
+    kind: string;
+    label: string;
+    status: string;
+    error: string | null;
+    chosen: boolean;
+    created_at: Date;
+    stale: boolean;
+  }>(
+    `select id, kind, label, status, error, chosen, created_at, created_at < now() - interval '${AI_STALE_MINUTES} minutes' as stale
+     from makeover_looks where membership_id = $1 order by created_at desc`,
     [membershipId],
   );
+  const [u] = await q.query<{ sex: 'female' | 'male' | null }>('select u.sex from memberships m join users u on u.id = m.user_id where m.id = $1', [membershipId]);
+  const today = await aiRunsToday(q, membershipId, 'look');
+  const total = await aiRunsTotal(q, membershipId, 'look');
+  return {
+    looksAvailable: available,
+    looksConsent: consent,
+    looks: await Promise.all(
+      rows.map(async (r) => {
+        const status = r.status === 'pending' && r.stale ? 'failed' : r.status;
+        return {
+          id: r.id,
+          kind: r.kind,
+          label: r.label,
+          status,
+          error: status === 'failed' ? (r.error ?? 'Примерка прервалась. Попробуйте ещё раз') : null,
+          chosen: r.chosen,
+          createdAt: r.created_at,
+          url: status === 'done' ? `/v1/files/makeover/${await auth.makeoverToken(r.id, 'look')}` : null,
+        };
+      }),
+    ),
+    looksLeft: Math.max(0, Math.min(LOOKS_PER_DAY - today, LOOKS_TOTAL - total)),
+    looksTotalLeft: Math.max(0, LOOKS_TOTAL - total),
+    lookOptions: lookOptions(u?.sex ?? null, ai),
+  };
+}
+
+/** Сколько обращений к ИИ было за последние сутки (для лимитов AI_PER_DAY и LOOKS_PER_DAY). */
+export async function aiRunsToday(q: Queryable, membershipId: string, kind: 'analysis' | 'look' = 'analysis') {
+  const [{ n }] = await q.query<{ n: number }>(
+    `select count(*)::int as n from makeover_ai_runs where membership_id = $1 and kind = $2 and created_at > now() - interval '1 day'`,
+    [membershipId, kind],
+  );
+  return n;
+}
+
+/** Сколько обращений было за всю программу (для LOOKS_TOTAL). */
+export async function aiRunsTotal(q: Queryable, membershipId: string, kind: 'analysis' | 'look') {
+  const [{ n }] = await q.query<{ n: number }>('select count(*)::int as n from makeover_ai_runs where membership_id = $1 and kind = $2', [membershipId, kind]);
   return n;
 }
 

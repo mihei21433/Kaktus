@@ -25,6 +25,7 @@ import { calendarRoutes } from './routes/calendar.js';
 import { folderRoutes } from './routes/folder.js';
 import { makeoverRoutes } from './routes/makeover.js';
 import { createLookAnalyzer, type LookAnalyzer } from './makeover-ai.js';
+import { createLookImager, type LookImager } from './makeover-image.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
 export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export|makeover))\/)[^/?]+/, '$1***');
@@ -32,7 +33,7 @@ export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(
 export async function buildApp(
   db: Db,
   cfg: Config,
-  opts: { logger?: boolean; messenger?: Messenger; push?: Push; igFetch?: typeof fetch; lookAi?: LookAnalyzer | null } = {},
+  opts: { logger?: boolean; messenger?: Messenger; push?: Push; igFetch?: typeof fetch; lookAi?: LookAnalyzer | null; lookImager?: LookImager | null } = {},
 ) {
   const app = Fastify({
     // В журнал не пишем подписанные ссылки (аудио, бланки, выгрузка): по ним 10 минут открываются данные о здоровье
@@ -59,6 +60,7 @@ export async function buildApp(
     files: new FileStore(cfg.uploadDir),
     ig: new InstagramClient(cfg.instagram, opts.igFetch),
     lookAi: opts.lookAi !== undefined ? opts.lookAi : createLookAnalyzer(cfg.anthropic),
+    lookImager: opts.lookImager !== undefined ? opts.lookImager : createLookImager(cfg.gemini),
   };
 
   // Аудио приходит «как есть» (тело запроса = файл)
@@ -116,11 +118,14 @@ export async function buildApp(
       .send(f.stream);
   });
 
-  // Фото Make Over по подписанной ссылке: её выдаёт сервер участнику и команде его потока
+  // Фото Make Over и картинки примерки по подписанной ссылке: её выдаёт сервер участнику и команде его потока
   app.get('/v1/files/makeover/:token', async (req, reply) => {
     const { token } = req.params as { token: string };
-    const id = await deps.auth.verifyMakeoverToken(token);
-    const [p] = await db.query<{ file_path: string }>('select file_path from makeover_photos where id = $1', [id]);
+    const { id, kind } = await deps.auth.verifyMakeoverToken(token);
+    const [p] = await db.query<{ file_path: string }>(
+      kind === 'look' ? `select file_path from makeover_looks where id = $1 and status = 'done'` : 'select file_path from makeover_photos where id = $1',
+      [id],
+    );
     if (!p || !(await deps.files.exists(p.file_path))) throw new ApiError(404, 'not_found', 'Фото не найдено');
     const f = deps.files.open(p.file_path);
     return reply.header('Content-Type', f.type).header('Cache-Control', 'private, max-age=1800').send(f.stream);

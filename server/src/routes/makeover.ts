@@ -14,9 +14,13 @@ import { ApiError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId } from '../lib/validate.js';
 import { LookAiError } from '../makeover-ai.js';
+import { type LookKind, LookImageDeclined, lookLabel, lookOptions, lookPrompt } from '../makeover-image.js';
 import {
   AI_PER_DAY,
   AI_STALE_MINUTES,
+  aiRunsTotal,
+  LOOKS_PER_DAY,
+  LOOKS_TOTAL,
   aiRunsToday,
   MAKEOVER_CONSENT_VERSION,
   AREAS,
@@ -46,7 +50,7 @@ const zPlan = z
   )
   .length(PLAN_DAYS, `В плане ${PLAN_DAYS} дней`);
 
-export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lookAi }: Deps) {
+export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lookAi, lookImager }: Deps) {
   // фоновые разборы: при остановке сервера дожидаемся их, чтобы не оборвать запись результата
   const aiTasks = new Set<Promise<void>>();
   app.addHook('onClose', async () => {
@@ -57,7 +61,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
 
   app.get('/me/makeover', async (req) => {
     const { membership, stream } = await requireMember(db, req.userId);
-    return buildMakeover(db, auth, membership.id, stream.id, todayIn(stream.timezone), !!lookAi);
+    return buildMakeover(db, auth, membership.id, stream.id, todayIn(stream.timezone), { ai: !!lookAi, looks: !!lookImager });
   });
 
   /** Согласие на фото: без него загрузить фото нельзя. */
@@ -72,13 +76,141 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
     return { ok: true };
   });
 
-  /** Отозвать согласие: все фото Make Over удаляются с сервера. */
+  /** Отозвать согласие: все фото Make Over и картинки примерки (они сделаны из фото) удаляются с сервера. */
   app.delete('/me/makeover/consent', async (req) => {
     const { membership } = await requireMember(db, req.userId);
     const removed = await db.query<{ file_path: string }>('delete from makeover_photos where membership_id = $1 returning file_path', [membership.id]);
     for (const p of removed) await files.remove(p.file_path);
+    await removeLooks(membership.id);
     await db.query('update makeover_profiles set photo_consent_at = null, updated_at = now() where membership_id = $1', [membership.id]);
     return { ok: true, removed: removed.length };
+  });
+
+  /** Удалить все картинки примерки участника (при отзыве согласия на фото или на примерку). */
+  async function removeLooks(membershipId: string) {
+    const looks = await db.query<{ file_path: string | null }>('delete from makeover_looks where membership_id = $1 returning file_path', [membershipId]);
+    for (const l of looks) if (l.file_path) await files.remove(l.file_path);
+    return looks.length;
+  }
+
+  /* ---------- Примерка образа (этап 3) ---------- */
+
+  /** Согласие на передачу фото Make Over в сервис генерации изображений (Google, США). */
+  app.post('/me/makeover/looks-consent', async (req) => {
+    const { membership } = await requireMember(db, req.userId);
+    await db.query(
+      `insert into makeover_profiles (membership_id, looks_consent_at) values ($1, now())
+       on conflict (membership_id) do update set looks_consent_at = coalesce(makeover_profiles.looks_consent_at, now()), updated_at = now()`,
+      [membership.id],
+    );
+    await db.query(`insert into consent_log (user_id, kind, version) values ($1, 'makeover_looks', $2)`, [req.userId, MAKEOVER_CONSENT_VERSION]);
+    return { ok: true };
+  });
+
+  /** Отозвать согласие: новые примерки невозможны, все картинки удаляются. */
+  app.delete('/me/makeover/looks-consent', async (req) => {
+    const { membership } = await requireMember(db, req.userId);
+    await db.query('update makeover_profiles set looks_consent_at = null, updated_at = now() where membership_id = $1', [membership.id]);
+    return { ok: true, removed: await removeLooks(membership.id) };
+  });
+
+  const zLook = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('hair'), cut: z.string().min(1).max(200), color: z.string().min(1).max(200) }),
+    z.object({ kind: z.literal('face'), face: z.string().min(1).max(400) }),
+    z.object({ kind: z.literal('style'), style: z.string().min(1).max(40) }),
+  ]);
+
+  /**
+   * Примерить образ: самое свежее фото (анфас — для причёски и лица, полный рост — для стиля) уходит
+   * в сервис генерации вместе с выбранным вариантом. Свободного текста нет: только варианты из списка
+   * (готовые и подсказки ИИ-разбора). Картинка готовится в фоне — 202, затем опрос GET /me/makeover.
+   */
+  app.post('/me/makeover/looks', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const b = parse(zLook, req.body);
+    const { membership } = await requireMember(db, req.userId);
+    if (!lookImager) throw new ApiError(503, 'looks_unavailable', 'Примерка образа ещё не настроена на сервере');
+    const [prof] = await db.query<{ looks_consent_at: Date | null; season: string | null }>(
+      'select looks_consent_at, season from makeover_profiles where membership_id = $1',
+      [membership.id],
+    );
+    if (!prof?.looks_consent_at) throw conflict('no_looks_consent', 'Сначала подтвердите согласие на передачу фото в сервис генерации');
+    // варианты сверяются со списком: готовые по полу и подсказки последнего ИИ-разбора
+    const [u] = await db.query<{ sex: 'female' | 'male' | null }>('select sex from users where id = $1', [req.userId]);
+    const [ai] = await db.query<{ result: Parameters<typeof lookOptions>[1] }>(
+      `select result from makeover_ai where membership_id = $1 and status = 'done' order by created_at desc limit 1`,
+      [membership.id],
+    );
+    const opts = lookOptions(u?.sex ?? null, ai?.result ?? null);
+    const ok =
+      b.kind === 'hair' ? opts.cuts.includes(b.cut) && opts.colors.includes(b.color) : b.kind === 'face' ? opts.face.includes(b.face) : opts.styles.includes(b.style);
+    if (!ok) throw badRequest('bad_option', 'Такого варианта нет в списке');
+    const [pending] = await db.query<{ n: number }>(
+      `select count(*)::int as n from makeover_looks where membership_id = $1 and status = 'pending' and created_at > now() - interval '${AI_STALE_MINUTES} minutes'`,
+      [membership.id],
+    );
+    if (pending.n >= 3) throw conflict('looks_running', 'Уже готовятся три картинки — подождите, пока они появятся');
+    if ((await aiRunsTotal(db, membership.id, 'look')) >= LOOKS_TOTAL) throw new ApiError(429, 'looks_limit', `Все ${LOOKS_TOTAL} примерок программы уже использованы`);
+    if ((await aiRunsToday(db, membership.id, 'look')) >= LOOKS_PER_DAY) throw new ApiError(429, 'looks_limit', `Не больше ${LOOKS_PER_DAY} примерок в сутки. Продолжим завтра`);
+    const shot = b.kind === 'style' ? 'full' : 'front';
+    const [src] = await db.query<{ file_path: string }>(
+      'select file_path from makeover_photos where membership_id = $1 and shot = $2 order by checkpoint desc limit 1',
+      [membership.id, shot],
+    );
+    if (!src || !(await files.exists(src.file_path))) {
+      throw conflict(
+        shot === 'full' ? 'no_full_photo' : 'no_front_photo',
+        shot === 'full' ? 'Для стиля нужно фото в полный рост — загрузите его в разделе «Фото»' : 'Сначала загрузите фото анфас в разделе «Фото»',
+      );
+    }
+    const photo = await readFile(files.absPath(src.file_path));
+    const kind: LookKind = b.kind;
+    const prompt = lookPrompt(kind, b, u?.sex ?? null, prof.season);
+    const [run] = await db.query<{ id: string }>(`insert into makeover_ai_runs (membership_id, kind) values ($1, 'look') returning id`, [membership.id]);
+    const [job] = await db.query<{ id: string }>(
+      'insert into makeover_looks (membership_id, kind, options, label, model) values ($1, $2, $3, $4, $5) returning id',
+      [membership.id, kind, JSON.stringify(b), lookLabel(kind, b), lookImager.model],
+    );
+    const imager = lookImager;
+    const log = req.log;
+    const task = (async () => {
+      try {
+        const img = await imager.generate({ photo, prompt });
+        const rel = await files.saveMakeover(membership.id, 'jpg', img);
+        const [saved] = await db.query(`update makeover_looks set status = 'done', file_path = $2 where id = $1 returning id`, [job.id, rel]);
+        // согласие отозвали, пока картинка готовилась, — файл не нужен
+        if (!saved) await files.remove(rel);
+      } catch (e) {
+        const declined = e instanceof LookImageDeclined;
+        if (!declined) {
+          log.error(e, 'Примерка образа: ошибка сервиса');
+          await db.query('delete from makeover_ai_runs where id = $1', [run.id]);
+        }
+        const message = e instanceof Error && (declined || /перегружен|не ответил/.test(e.message)) ? e.message : 'Примерка временно недоступна. Попробуйте позже';
+        await db.query(`update makeover_looks set status = 'failed', error = $2 where id = $1`, [job.id, message]);
+      }
+    })().catch((e) => log.error(e, 'Примерка образа: не удалось сохранить результат'));
+    aiTasks.add(task);
+    void task.finally(() => aiTasks.delete(task));
+    return reply.code(202).send({ id: job.id, status: 'pending' });
+  });
+
+  /** «Мой выбор»: отметить понравившуюся картинку — её первой видят тренер и можно показать мастеру. */
+  app.put('/me/makeover/looks/:id/chosen', async (req) => {
+    const { id } = parse(z.object({ id: zId }), req.params);
+    const { chosen } = parse(z.object({ chosen: z.boolean() }), req.body);
+    const { membership } = await requireMember(db, req.userId);
+    const [l] = await db.query(`update makeover_looks set chosen = $3 where id = $1 and membership_id = $2 and status = 'done' returning id`, [id, membership.id, chosen]);
+    if (!l) throw notFound('Картинка не найдена');
+    return { ok: true };
+  });
+
+  app.delete('/me/makeover/looks/:id', async (req) => {
+    const { id } = parse(z.object({ id: zId }), req.params);
+    const { membership } = await requireMember(db, req.userId);
+    const [l] = await db.query<{ file_path: string | null }>('delete from makeover_looks where id = $1 and membership_id = $2 returning file_path', [id, membership.id]);
+    if (!l) throw notFound('Картинка не найдена');
+    if (l.file_path) await files.remove(l.file_path);
+    return { ok: true };
   });
 
   /* ---------- ИИ-разбор (этап 2) ---------- */
@@ -237,7 +369,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
   app.get('/mod/members/:id/makeover', async (req) => {
     const { id } = parse(z.object({ id: zId }), req.params);
     const m = await memberForTeam(req.userId, id);
-    return buildMakeover(db, auth, m.id, m.stream_id, todayIn(m.timezone), !!lookAi);
+    return buildMakeover(db, auth, m.id, m.stream_id, todayIn(m.timezone), { ai: !!lookAi, looks: !!lookImager });
   });
 
   /** Тренер подтверждает или меняет цветотип. */

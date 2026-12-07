@@ -10,8 +10,9 @@ import { loadConfig } from '../src/config.js';
 import { Db, migrate, openDb } from '../src/db/index.js';
 import Anthropic from '@anthropic-ai/sdk';
 
-import { AI_PER_DAY, beautyIndex, currentCheckpoint, DEFAULT_PLAN, makeoverDay } from '../src/makeover.js';
+import { AI_PER_DAY, LOOKS_PER_DAY, beautyIndex, currentCheckpoint, DEFAULT_PLAN, makeoverDay } from '../src/makeover.js';
 import { LookAiError, LookInput, LookResult } from '../src/makeover-ai.js';
+import { createLookImager, LookImageDeclined, LookImageFailed } from '../src/makeover-image.js';
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -410,5 +411,193 @@ describe('Make Over: ИИ-разбор', () => {
     assert.equal((d.photos as unknown[]).length, 3, 'фото остаются — это отдельное согласие');
     await req('POST', '/v1/me/makeover/ai-consent', user.accessToken);
     assert.equal((await req('POST', '/v1/me/makeover/ai', user.accessToken)).status, 429, 'повторное согласие не даёт новых разборов сверх лимита');
+  });
+});
+
+describe('Make Over: примерка образа', () => {
+  let looksApp: Awaited<ReturnType<typeof buildApp>>;
+  const prompts: string[] = [];
+  let mode: 'ok' | 'decline' | 'busy' = 'ok';
+  let user: { accessToken: string; userId: string };
+  let coach: { accessToken: string; userId: string };
+  let membershipId = '';
+  const PNG = readFileSync(path.join(import.meta.dirname, 'fixtures', 'blank-photo.jpg'));
+
+  async function req(method: string, url: string, token?: string, body?: unknown, type?: string): Promise<Res> {
+    const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+    if (type) headers['content-type'] = type;
+    const res = await looksApp.inject({ method: method as 'GET', url, headers, payload: body as string });
+    let json: Res['body'] = {};
+    try {
+      json = res.json();
+    } catch {}
+    return { status: res.statusCode, body: json, raw: res.rawPayload, type: String(res.headers['content-type'] ?? '') };
+  }
+  type Look = { id: string; kind: string; label: string; status: string; error: string | null; chosen: boolean; url: string | null };
+  async function state() {
+    return (await req('GET', '/v1/me/makeover', user.accessToken)).body as Record<string, unknown> & { looks: Look[] };
+  }
+  /** Запустить примерку и дождаться конца фоновой задачи. */
+  async function tryOn(body: unknown) {
+    const r = await req('POST', '/v1/me/makeover/looks', user.accessToken, body);
+    if (r.status !== 202) return { start: r, look: null };
+    for (let i = 0; i < 100; i++) {
+      const look = (await state()).looks.find((l) => l.id === r.body.id)!;
+      if (look.status !== 'pending') return { start: r, look };
+      await new Promise((ok) => setTimeout(ok, 10));
+    }
+    throw new Error('примерка не закончилась');
+  }
+
+  before(async () => {
+    looksApp = await buildApp(db, loadConfig({ NODE_ENV: 'test', DEV_RETURN_CODES: 'true', UPLOAD_DIR: uploads }), {
+      logger: false,
+      messenger: { sendSms: async () => {}, sendEmail: async () => {} },
+      push: { notifyUser: async () => {} },
+      lookAi: null,
+      lookImager: {
+        model: 'test-image',
+        async generate({ prompt }) {
+          prompts.push(prompt);
+          if (mode === 'decline') throw new LookImageDeclined('Сервис не стал менять это фото');
+          if (mode === 'busy') throw new LookImageFailed('Сервис генерации перегружен. Попробуйте через пару минут', 429);
+          return PNG;
+        },
+      },
+    });
+  });
+  after(() => looksApp.close());
+
+  it('без ключа примерка недоступна; варианты зависят от пола', async () => {
+    coach = await login('+77070000030');
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [coach.userId]);
+    user = await login('+77070000031');
+    await db.query(`update users set sex = 'male' where id = $1`, [user.userId]);
+    const s = (await call('POST', '/v1/mod/streams', coach.accessToken, { name: 'VP 73', requireApproval: false })).body;
+    await call('POST', '/v1/me/consent', user.accessToken, { version: 'v1' });
+    assert.equal((await call('POST', '/v1/me/join', user.accessToken, { code: s.code })).status, 200);
+    const [m] = await db.query<{ id: string }>('select id from memberships where user_id = $1', [user.userId]);
+    membershipId = m.id;
+    assert.equal((await call('GET', '/v1/me/makeover', user.accessToken)).body.looksAvailable, false);
+    const off = await call('POST', '/v1/me/makeover/looks', user.accessToken, { kind: 'face', face: 'Лёгкая щетина' });
+    assert.equal(off.status, 503);
+    assert.equal(off.body.error, 'looks_unavailable');
+    const d = await state();
+    assert.equal(d.looksAvailable, true);
+    assert.equal(d.looksConsent, false);
+    assert.equal(d.looksLeft, LOOKS_PER_DAY);
+    const opts = d.lookOptions as { cuts: string[]; face: string[]; styles: string[] };
+    assert.ok(opts.face.includes('Лёгкая щетина'), 'мужчине — груминг');
+    assert.ok(!opts.face.some((f) => /макияж/i.test(f)));
+    assert.equal(opts.styles.length, 6);
+  });
+
+  it('нужны согласие, фото и вариант из списка', async () => {
+    const no = await req('POST', '/v1/me/makeover/looks', user.accessToken, { kind: 'face', face: 'Лёгкая щетина' });
+    assert.equal(no.body.error, 'no_looks_consent');
+    assert.equal((await req('POST', '/v1/me/makeover/looks-consent', user.accessToken)).status, 200);
+    const [c] = await db.query(`select 1 from consent_log where user_id = $1 and kind = 'makeover_looks'`, [user.userId]);
+    assert.ok(c, 'согласие в журнале согласий');
+    const free = await req('POST', '/v1/me/makeover/looks', user.accessToken, { kind: 'face', face: 'сделай меня моделью с обложки' });
+    assert.equal(free.status, 400, 'свободный текст не принимается');
+    assert.equal(free.body.error, 'bad_option');
+    assert.equal((await req('POST', '/v1/me/makeover/looks', user.accessToken, { kind: 'face', face: 'Лёгкая щетина' })).body.error, 'no_front_photo');
+    await req('POST', '/v1/me/makeover/consent', user.accessToken);
+    assert.equal((await req('PUT', '/v1/me/makeover/photos/1/front', user.accessToken, JPG, 'image/jpeg')).status, 200);
+    assert.equal((await req('POST', '/v1/me/makeover/looks', user.accessToken, { kind: 'style', style: 'quiet-luxury' })).body.error, 'no_full_photo');
+    assert.equal(prompts.length, 0, 'в сервис ничего не ушло');
+  });
+
+  it('картинка готовится в фоне, открывается по ссылке; её видит тренер; «мой выбор»', async () => {
+    const { start, look } = await tryOn({ kind: 'hair', cut: 'Кроп с фейдом', color: 'Свой цвет' });
+    assert.equal(start.status, 202, JSON.stringify(start.body));
+    assert.ok(look);
+    assert.equal(look.status, 'done');
+    assert.equal(look.label, 'Кроп с фейдом');
+    assert.match(prompts[0], /Кроп с фейдом/);
+    assert.match(prompts[0], /keep the natural hair colour/);
+    assert.match(prompts[0], /Do not beautify, slim/, 'черты и фигура не меняются');
+    const img = await req('GET', look.url!);
+    assert.equal(img.status, 200);
+    assert.equal(img.type, 'image/jpeg');
+    // ссылка на картинку не открывает фото и наоборот: в ссылке записан вид файла
+    const [{ id: photoId }] = await db.query<{ id: string }>('select id from makeover_photos where membership_id = $1', [membershipId]);
+    assert.notEqual(look.id, photoId);
+    assert.equal((await req('PUT', `/v1/me/makeover/looks/${look.id}/chosen`, user.accessToken, { chosen: true })).status, 200);
+    const mod = (await req('GET', `/v1/mod/members/${membershipId}/makeover`, coach.accessToken)).body as { looks: Look[] };
+    assert.equal(mod.looks.length, 1);
+    assert.equal(mod.looks[0].chosen, true);
+    assert.equal((await req('GET', mod.looks[0].url!)).status, 200, 'тренер открывает картинку');
+  });
+
+  it('отказ и перегрузка сервиса — понятные ошибки; лимиты в сутки', async () => {
+    mode = 'decline';
+    const d1 = await tryOn({ kind: 'face', face: 'Лёгкая щетина' });
+    assert.equal(d1.look!.status, 'failed');
+    assert.equal(d1.look!.error, 'Сервис не стал менять это фото');
+    mode = 'busy';
+    const d2 = await tryOn({ kind: 'face', face: 'Полная борода' });
+    assert.match(String(d2.look!.error), /перегружен/);
+    assert.equal((await state()).looksLeft, LOOKS_PER_DAY - 2, 'отказ засчитан, перегрузка нет');
+    mode = 'ok';
+    for (let i = 0; i < LOOKS_PER_DAY - 2; i++) assert.equal((await tryOn({ kind: 'face', face: 'Чисто выбрит' })).look!.status, 'done');
+    const limit = await req('POST', '/v1/me/makeover/looks', user.accessToken, { kind: 'face', face: 'Чисто выбрит' });
+    assert.equal(limit.status, 429);
+    assert.equal(limit.body.error, 'looks_limit');
+  });
+
+  it('удаление картинки и отзыв согласия удаляют файлы', async () => {
+    const before = (await state()).looks;
+    const done = before.filter((l) => l.status === 'done');
+    const [one] = await db.query<{ file_path: string }>('select file_path from makeover_looks where id = $1', [done[0].id]);
+    assert.equal((await req('DELETE', `/v1/me/makeover/looks/${done[0].id}`, user.accessToken)).status, 200);
+    assert.equal(existsSync(path.join(uploads, one.file_path)), false);
+    const files = await db.query<{ file_path: string }>('select file_path from makeover_looks where membership_id = $1 and file_path is not null', [membershipId]);
+    assert.ok(files.length > 0);
+    const r = await req('DELETE', '/v1/me/makeover/looks-consent', user.accessToken);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.removed, before.length - 1);
+    for (const f of files) assert.equal(existsSync(path.join(uploads, f.file_path)), false);
+    const d = await state();
+    assert.deepEqual(d.looks, []);
+    assert.equal(d.looksConsent, false);
+    assert.equal(d.looksLeft, 0, 'отзыв согласия не обнуляет лимит');
+    assert.equal((d.photos as unknown[]).length, 1, 'фото остаются');
+  });
+});
+
+describe('Make Over: клиент Gemini', () => {
+  const ok = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  it('без ключа клиента нет', () => {
+    assert.equal(createLookImager({ apiKey: '', model: 'm' }), null);
+  });
+
+  it('отправляет фото и текст, возвращает картинку из ответа', async () => {
+    type Sent = { url: string; headers: Record<string, string>; body: { contents: { parts: Record<string, unknown>[] }[]; generationConfig: unknown } };
+    const box: { sent?: Sent } = {};
+    const img = (await import('sharp')).default({ create: { width: 8, height: 8, channels: 3, background: '#c00' } }).png().toBuffer();
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      box.sent = { url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) };
+      return ok({ candidates: [{ content: { parts: [{ text: 'вот' }, { inlineData: { mimeType: 'image/png', data: (await img).toString('base64') } }] } }] })();
+    }) as unknown as typeof fetch;
+    const g = createLookImager({ apiKey: 'k', model: 'img-model' }, fetchFn)!;
+    const out = await g.generate({ photo: JPG, prompt: 'hair' });
+    assert.equal(out[0], 0xff, 'результат — JPEG');
+    const s = box.sent;
+    assert.ok(s);
+    assert.match(s.url, /\/v1beta\/models\/img-model:generateContent$/);
+    assert.equal(s.headers['x-goog-api-key'], 'k');
+    assert.deepEqual(s.body.generationConfig, { responseModalities: ['IMAGE'] });
+    const parts = s.body.contents[0].parts;
+    assert.equal((parts[0].inline_data as { mime_type: string }).mime_type, 'image/jpeg');
+    assert.equal(parts[1].text, 'hair');
+  });
+
+  it('без картинки — отказ; 429 — сбой сервиса', async () => {
+    const declined = createLookImager({ apiKey: 'k', model: 'm' }, ok({ candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [] } }] }) as unknown as typeof fetch)!;
+    await assert.rejects(declined.generate({ photo: JPG, prompt: 'x' }), LookImageDeclined);
+    const busy = createLookImager({ apiKey: 'k', model: 'm' }, ok({ error: {} }, 429) as unknown as typeof fetch)!;
+    await assert.rejects(busy.generate({ photo: JPG, prompt: 'x' }), (e) => e instanceof LookImageFailed && e.status === 429);
   });
 });

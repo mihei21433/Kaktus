@@ -59,6 +59,7 @@ export default function MakeOverScreen() {
           <PhotosCard data={data} />
           <ColorCard data={data} />
           <AiCard data={data} />
+          <LooksCard data={data} />
           <BeautyIndexCard index={data.index} />
           {data.index ? (
             <Card style={{ gap: 6 }}>
@@ -178,6 +179,30 @@ function AiCard({ data }: { data: Data }) {
       </View>
       <View style={{ flex: 1 }}>
         <Text style={font.title}>ИИ-разбор образа</Text>
+        <Small style={{ fontSize: 12 }}>{sub}</Small>
+      </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+    </Card>
+  );
+}
+
+function LooksCard({ data }: { data: Data }) {
+  const done = data.looks.filter((l) => l.status === 'done').length;
+  const chosen = data.looks.filter((l) => l.chosen).length;
+  const sub = !data.looksAvailable
+    ? 'скоро: новая причёска и стиль на вашем фото'
+    : data.looks.some((l) => l.status === 'pending')
+      ? 'примеряем…'
+      : done
+        ? `примерок: ${done}${chosen ? ` · мой выбор: ${chosen}` : ''}`
+        : 'причёска, макияж или груминг, стиль — на вашем фото';
+  return (
+    <Card onPress={() => router.push('/makeover-looks')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#14283D', alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="color-wand-outline" size={20} color={ACCENT} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={font.title}>Примерка образа</Text>
         <Small style={{ fontSize: 12 }}>{sub}</Small>
       </View>
       <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />

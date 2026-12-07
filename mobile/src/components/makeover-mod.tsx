@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { LookResultView } from '@/components/makeover-ai-result';
+import { LookGrid } from '@/components/makeover-looks-ui';
 import { ACCENT, BeautyIndexCard, CheckpointChips, SeasonDetails, ShotRow, checkpointTitle } from '@/components/makeover-ui';
 import { LoadState } from '@/components/mod-ui';
 import { errorText } from '@/data/analyses';
@@ -144,6 +145,27 @@ export function MakeoverTab({ memberId }: { memberId: string }) {
               : data.aiConsent
                 ? 'Участник ещё не запускал разбор.'
                 : 'Участник не давал согласия на передачу фото в сервис ИИ.'}
+          </Small>
+        </Card>
+      )}
+
+      <Caption>Примерка образа</Caption>
+      {data.looks.some((l) => l.status === 'done') ? (
+        <>
+          <Small style={{ fontSize: 12 }}>Сначала — «мой выбор» участника. Нажмите на картинку, чтобы сравнить с фото «до».</Small>
+          <LookGrid
+            looks={[...data.looks.filter((l) => l.status === 'done')].sort((a, b) => Number(b.chosen) - Number(a.chosen))}
+            photos={data.photos}
+          />
+        </>
+      ) : (
+        <Card>
+          <Small color={colors.text}>
+            {!data.looksAvailable
+              ? 'Примерка ещё не подключена на сервере.'
+              : data.looksConsent
+                ? 'Участник ещё ничего не примерял.'
+                : 'Участник не давал согласия на передачу фото в сервис генерации.'}
           </Small>
         </Card>
       )}

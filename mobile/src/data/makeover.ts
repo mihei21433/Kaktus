@@ -32,7 +32,30 @@ export type Makeover = {
   /** Последний запуск, если он ещё идёт или не удался */
   aiRun: { status: 'pending' | 'failed'; error: string | null; createdAt: string } | null;
   aiLeft: number;
+  /** Примерка образа настроена на сервере (есть ключ сервиса генерации) */
+  looksAvailable: boolean;
+  looksConsent: boolean;
+  looks: Look[];
+  /** Сколько примерок можно сделать сейчас (с учётом суточного лимита) и сколько осталось на всю программу */
+  looksLeft: number;
+  looksTotalLeft: number;
+  lookOptions: LookOptions;
 };
+
+export type LookKind = 'hair' | 'face' | 'style';
+export type Look = {
+  id: string;
+  kind: LookKind;
+  label: string;
+  status: 'pending' | 'done' | 'failed';
+  error: string | null;
+  chosen: boolean;
+  createdAt: string;
+  url: string | null;
+};
+/** Что можно примерить: готовые варианты и подсказки ИИ-разбора (fromAi). */
+export type LookOptions = { sex: 'female' | 'male' | null; cuts: string[]; colors: string[]; face: string[]; styles: string[]; fromAi: string[] };
+export type TryOn = { kind: 'hair'; cut: string; color: string } | { kind: 'face'; face: string } | { kind: 'style'; style: string };
 
 /** Ответ ИИ-разбора (схема задаётся на сервере, server/src/makeover-ai.ts). */
 export type LookResult = {
@@ -144,6 +167,12 @@ let demo: Makeover = {
   ai: null,
   aiRun: null,
   aiLeft: 0,
+  looksAvailable: false,
+  looksConsent: false,
+  looks: [],
+  looksLeft: 0,
+  looksTotalLeft: 0,
+  lookOptions: { sex: null, cuts: [], colors: [], face: [], styles: [], fromAi: [] },
 };
 const listeners = new Set<() => void>();
 const setDemo = (fn: (m: Makeover) => Makeover) => {
@@ -163,9 +192,9 @@ export function useMakeover() {
   const q = useQuery<Makeover>(isDemo ? null : '/v1/me/makeover');
   const demoData = useSyncExternalStore(subscribe, () => demo);
   const reload = q.reload;
-  const pending = !isDemo && q.data?.aiRun?.status === 'pending';
+  const pending = !isDemo && (q.data?.aiRun?.status === 'pending' || !!q.data?.looks?.some((l) => l.status === 'pending'));
 
-  // ИИ-разбор идёт в фоне на сервере — проверяем готовность раз в 4 секунды
+  // ИИ-разбор и примерка идут в фоне на сервере — проверяем готовность раз в 4 секунды
   useEffect(() => {
     if (!pending) return;
     const t = setInterval(() => void reload(), 4000);
@@ -212,6 +241,12 @@ export function useMakeover() {
     aiConsent: () => run(() => api('POST', '/v1/me/makeover/ai-consent'), (m) => m),
     aiWithdraw: () => run(() => api('DELETE', '/v1/me/makeover/ai-consent'), (m) => m),
     runAi: () => run(() => api('POST', '/v1/me/makeover/ai'), (m) => m),
+    looksConsent: () => run(() => api('POST', '/v1/me/makeover/looks-consent'), (m) => m),
+    looksWithdraw: () => run(() => api('DELETE', '/v1/me/makeover/looks-consent'), (m) => m),
+    tryOn: (body: TryOn) => run(() => api('POST', '/v1/me/makeover/looks', body), (m) => m),
+    chooseLook: (id: string, chosen: boolean) =>
+      run(() => api('PUT', `/v1/me/makeover/looks/${id}/chosen`, { chosen }), (m) => ({ ...m, looks: m.looks.map((l) => (l.id === id ? { ...l, chosen } : l)) })),
+    removeLook: (id: string) => run(() => api('DELETE', `/v1/me/makeover/looks/${id}`), (m) => ({ ...m, looks: m.looks.filter((l) => l.id !== id) })),
     removePhoto: (id: string) => run(() => api('DELETE', `/v1/me/makeover/photos/${id}`), (m) => ({ ...m, photos: m.photos.filter((p) => p.id !== id) })),
   };
 

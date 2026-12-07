@@ -41,6 +41,8 @@ Make Over: участник — `GET /v1/me/makeover`, фото `PUT /v1/me/make
 `POST /v1/me/makeover/consent`), `/season`, `/done`; команда — `/v1/mod/members/:id/makeover` (+ `/season`, `/marks`),
 `/v1/mod/streams/:id/makeover` (дата старта и план WOW 14). ИИ-разбор — `POST /v1/me/makeover/ai-consent`, затем
 `POST /v1/me/makeover/ai` (202, разбор идёт в фоне; результат — в `ai`, ход — в `aiRun` ответа `GET /v1/me/makeover`).
+Примерка — `POST /v1/me/makeover/looks-consent`, затем `POST /v1/me/makeover/looks` (202, картинка в фоне;
+готовые — в `looks`), `PUT /v1/me/makeover/looks/:id/chosen`, `DELETE /v1/me/makeover/looks/:id`.
 Модератор: `/v1/mod/overview`, `/v1/mod/requests`, `/v1/mod/streams/:id/members`,
 `/v1/mod/members/:id` (досье), `POST /v1/mod/members/:id/tasks`, `/v1/mod/streams/:id/broadcasts`,
 `PATCH /v1/mod/streams/:id`, `POST /v1/mod/memberships/:id/approve|reject|block|unblock`.
@@ -65,7 +67,11 @@ Make Over: участник — `GET /v1/me/makeover`, фото `PUT /v1/me/make
    ✅ Этап 2 — ИИ-разбор по фото (Claude, Anthropic): цветотип, лицо, волосы с запиской для мастера, уход,
    стиль, первые шаги на 14 дней. Только по отдельному согласию, до 3 разборов в сутки; тренер принимает
    цветотип одной кнопкой. Включается ключом `ANTHROPIC_API_KEY` в `deploy/.env` (модель меняется
-   `MAKEOVER_AI_MODEL`). Дальше — генерация образов.
+   `MAKEOVER_AI_MODEL`).
+   ✅ Этап 3 — примерка образа (Google Gemini): новая причёска и цвет, макияж или груминг, стиль одежды
+   на своём фото, сравнение «до / после», «мой выбор» для тренера и мастера. Только варианты из списка
+   (готовые и подсказки ИИ-разбора), отдельное согласие, до 6 картинок в сутки и 40 за программу.
+   Включается ключом `GEMINI_API_KEY` в `deploy/.env` (модель — `MAKEOVER_IMAGE_MODEL`).
 6. Помощник: сводки по потоку, рекомендации модератору, подсказки участнику — по правилам,
    без передачи данных наружу. Позже, по желанию, — внешняя модель ИИ.
 
