@@ -24,11 +24,16 @@ import { blogRoutes, instagramPublicRoutes } from './routes/blog.js';
 import { calendarRoutes } from './routes/calendar.js';
 import { folderRoutes } from './routes/folder.js';
 import { makeoverRoutes } from './routes/makeover.js';
+import { createLookAnalyzer, type LookAnalyzer } from './makeover-ai.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
 export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export|makeover))\/)[^/?]+/, '$1***');
 
-export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; messenger?: Messenger; push?: Push; igFetch?: typeof fetch } = {}) {
+export async function buildApp(
+  db: Db,
+  cfg: Config,
+  opts: { logger?: boolean; messenger?: Messenger; push?: Push; igFetch?: typeof fetch; lookAi?: LookAnalyzer | null } = {},
+) {
   const app = Fastify({
     // В журнал не пишем подписанные ссылки (аудио, бланки, выгрузка): по ним 10 минут открываются данные о здоровье
     logger:
@@ -53,6 +58,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
     push: opts.push ?? createPush(db, cfg, app.log),
     files: new FileStore(cfg.uploadDir),
     ig: new InstagramClient(cfg.instagram, opts.igFetch),
+    lookAi: opts.lookAi !== undefined ? opts.lookAi : createLookAnalyzer(cfg.anthropic),
   };
 
   // Аудио приходит «как есть» (тело запроса = файл)

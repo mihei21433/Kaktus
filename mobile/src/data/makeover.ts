@@ -1,6 +1,6 @@
 /** Make Over: данные участника, действия и демо-режим (данные только на телефоне, фото не отправляются). */
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 import { addDays, todayKey } from '@/lib/date';
 import type { Shot } from '@/lib/makeover';
@@ -24,6 +24,37 @@ export type Makeover = {
   photos: MakeoverPhoto[];
   marks: Mark[];
   index: { checkpoint: number; value: number; marked: number } | null;
+  /** ИИ-разбор настроен на сервере (есть ключ) */
+  aiAvailable: boolean;
+  aiConsent: boolean;
+  /** Последний готовый разбор */
+  ai: { id: string; model: string; createdAt: string; result: LookResult } | null;
+  /** Последний запуск, если он ещё идёт или не удался */
+  aiRun: { status: 'pending' | 'failed'; error: string | null; createdAt: string } | null;
+  aiLeft: number;
+};
+
+/** Ответ ИИ-разбора (схема задаётся на сервере, server/src/makeover-ai.ts). */
+export type LookResult = {
+  photoQuality: { ok: boolean; issues: string[] };
+  color: {
+    season: string;
+    confidence: 'low' | 'medium' | 'high';
+    undertone: 'warm' | 'cool' | 'neutral';
+    contrast: 'low' | 'medium' | 'high';
+    depth: 'light' | 'medium' | 'deep';
+    chroma: 'soft' | 'medium' | 'bright';
+    why: string;
+    alternative: string | null;
+  };
+  face: { shape: string; features: string };
+  hair: { cuts: string[]; colors: string[]; avoid: string; masterNote: string };
+  brows: string;
+  makeupOrGrooming: string;
+  skin: string;
+  style: { direction: string; why: string; silhouettes: string[]; keyPieces: string[]; avoid: string };
+  first14: string[];
+  summary: string;
 };
 
 /** Make Over потока для команды: дата старта, план, строка по каждому участнику. */
@@ -107,6 +138,12 @@ let demo: Makeover = {
   photos: [],
   marks: [],
   index: null,
+  // в демо фото не уходят с телефона, поэтому и ИИ-разбора нет
+  aiAvailable: false,
+  aiConsent: false,
+  ai: null,
+  aiRun: null,
+  aiLeft: 0,
 };
 const listeners = new Set<() => void>();
 const setDemo = (fn: (m: Makeover) => Makeover) => {
@@ -126,6 +163,14 @@ export function useMakeover() {
   const q = useQuery<Makeover>(isDemo ? null : '/v1/me/makeover');
   const demoData = useSyncExternalStore(subscribe, () => demo);
   const reload = q.reload;
+  const pending = !isDemo && q.data?.aiRun?.status === 'pending';
+
+  // ИИ-разбор идёт в фоне на сервере — проверяем готовность раз в 4 секунды
+  useEffect(() => {
+    if (!pending) return;
+    const t = setInterval(() => void reload(), 4000);
+    return () => clearInterval(t);
+  }, [pending, reload]);
 
   const run = useCallback(
     async (server: () => Promise<unknown>, local: (m: Makeover) => Makeover) => {
@@ -164,6 +209,9 @@ export function useMakeover() {
           ],
         }),
       ),
+    aiConsent: () => run(() => api('POST', '/v1/me/makeover/ai-consent'), (m) => m),
+    aiWithdraw: () => run(() => api('DELETE', '/v1/me/makeover/ai-consent'), (m) => m),
+    runAi: () => run(() => api('POST', '/v1/me/makeover/ai'), (m) => m),
     removePhoto: (id: string) => run(() => api('DELETE', `/v1/me/makeover/photos/${id}`), (m) => ({ ...m, photos: m.photos.filter((p) => p.id !== id) })),
   };
 

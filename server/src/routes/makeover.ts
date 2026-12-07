@@ -1,7 +1,10 @@
 /**
  * Make Over: фото по контрольным дням, цветотип, план WOW 14, индекс образа.
- * Фото видят только сам участник и команда его потока; каждый просмотр командой — в журнале доступа участника.
+ * Фото видят сам участник, команда его потока, тренеры и владелец; другие участники — нет.
  */
+import { readFile } from 'node:fs/promises';
+
+import Anthropic from '@anthropic-ai/sdk';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
@@ -10,7 +13,12 @@ import type { Deps } from '../context.js';
 import { ApiError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { todayIn } from '../lib/time.js';
 import { parse, zDate, zId } from '../lib/validate.js';
+import { LookAiError } from '../makeover-ai.js';
 import {
+  AI_PER_DAY,
+  AI_STALE_MINUTES,
+  aiRunsToday,
+  MAKEOVER_CONSENT_VERSION,
   AREAS,
   buildMakeover,
   beautyIndex,
@@ -27,7 +35,6 @@ import {
 } from '../makeover.js';
 import { requireMember } from '../membership.js';
 import { avatarUrl } from '../people.js';
-import { logAccess } from './analyses.js';
 
 const zCheckpoint = z.coerce.number().int().refine((n) => (CHECKPOINTS as readonly number[]).includes(n), 'Нет такого контрольного дня');
 const zPlan = z
@@ -39,12 +46,18 @@ const zPlan = z
   )
   .length(PLAN_DAYS, `В плане ${PLAN_DAYS} дней`);
 
-export async function makeoverRoutes(app: FastifyInstance, { db, files, auth }: Deps) {
+export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lookAi }: Deps) {
+  // фоновые разборы: при остановке сервера дожидаемся их, чтобы не оборвать запись результата
+  const aiTasks = new Set<Promise<void>>();
+  app.addHook('onClose', async () => {
+    await Promise.allSettled([...aiTasks]);
+  });
+
   /* ---------- Участник ---------- */
 
   app.get('/me/makeover', async (req) => {
     const { membership, stream } = await requireMember(db, req.userId);
-    return buildMakeover(db, auth, membership.id, stream.id, todayIn(stream.timezone));
+    return buildMakeover(db, auth, membership.id, stream.id, todayIn(stream.timezone), !!lookAi);
   });
 
   /** Согласие на фото: без него загрузить фото нельзя. */
@@ -55,6 +68,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth }: 
        on conflict (membership_id) do update set photo_consent_at = coalesce(makeover_profiles.photo_consent_at, now()), updated_at = now()`,
       [membership.id],
     );
+    await db.query(`insert into consent_log (user_id, kind, version) values ($1, 'makeover_photos', $2)`, [req.userId, MAKEOVER_CONSENT_VERSION]);
     return { ok: true };
   });
 
@@ -65,6 +79,84 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth }: 
     for (const p of removed) await files.remove(p.file_path);
     await db.query('update makeover_profiles set photo_consent_at = null, updated_at = now() where membership_id = $1', [membership.id]);
     return { ok: true, removed: removed.length };
+  });
+
+  /* ---------- ИИ-разбор (этап 2) ---------- */
+
+  /** Согласие на передачу фото Make Over в Anthropic (США) для разбора. */
+  app.post('/me/makeover/ai-consent', async (req) => {
+    const { membership } = await requireMember(db, req.userId);
+    await db.query(
+      `insert into makeover_profiles (membership_id, ai_consent_at) values ($1, now())
+       on conflict (membership_id) do update set ai_consent_at = coalesce(makeover_profiles.ai_consent_at, now()), updated_at = now()`,
+      [membership.id],
+    );
+    await db.query(`insert into consent_log (user_id, kind, version) values ($1, 'makeover_ai', $2)`, [req.userId, MAKEOVER_CONSENT_VERSION]);
+    return { ok: true };
+  });
+
+  /** Отозвать согласие: новые разборы невозможны, прежние результаты удаляются. */
+  app.delete('/me/makeover/ai-consent', async (req) => {
+    const { membership } = await requireMember(db, req.userId);
+    await db.query('update makeover_profiles set ai_consent_at = null, updated_at = now() where membership_id = $1', [membership.id]);
+    await db.query('delete from makeover_ai where membership_id = $1', [membership.id]);
+    return { ok: true };
+  });
+
+  /**
+   * Разобрать образ: последние фото каждого кадра (анфас обязателен) уходят в Claude.
+   * Ответ идёт до пары минут, поэтому разбор выполняется в фоне: сразу отвечаем 202,
+   * приложение опрашивает GET /me/makeover, пока статус «pending».
+   * Не больше AI_PER_DAY обращений за сутки — сервис платный.
+   */
+  app.post('/me/makeover/ai', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const { membership } = await requireMember(db, req.userId);
+    if (!lookAi) throw new ApiError(503, 'ai_unavailable', 'ИИ-разбор ещё не настроен на сервере');
+    const [prof] = await db.query<{ ai_consent_at: Date | null }>('select ai_consent_at from makeover_profiles where membership_id = $1', [membership.id]);
+    if (!prof?.ai_consent_at) throw conflict('no_ai_consent', 'Сначала подтвердите согласие на передачу фото в сервис ИИ');
+    const [running] = await db.query(
+      `select 1 from makeover_ai where membership_id = $1 and status = 'pending' and created_at > now() - interval '${AI_STALE_MINUTES} minutes'`,
+      [membership.id],
+    );
+    if (running) throw conflict('ai_running', 'Разбор уже идёт — подождите пару минут');
+    if ((await aiRunsToday(db, membership.id)) >= AI_PER_DAY) throw new ApiError(429, 'ai_limit', `Не больше ${AI_PER_DAY} разборов в сутки. Попробуйте завтра`);
+    // по каждому кадру — самое свежее фото (с последнего контрольного дня)
+    const rows = await db.query<{ shot: 'front' | 'profile' | 'full'; file_path: string }>(
+      `select distinct on (shot) shot, file_path from makeover_photos where membership_id = $1 order by shot, checkpoint desc`,
+      [membership.id],
+    );
+    if (!rows.some((r) => r.shot === 'front')) throw conflict('no_front_photo', 'Сначала загрузите фото анфас в разделе «Фото»');
+    const photos = [];
+    for (const shot of SHOTS) {
+      const r = rows.find((x) => x.shot === shot);
+      if (r && (await files.exists(r.file_path))) photos.push({ shot, data: await readFile(files.absPath(r.file_path)) });
+    }
+    const [u] = await db.query<{ sex: 'female' | 'male' | null }>('select sex from users where id = $1', [req.userId]);
+    // обращение занимает место в лимите сразу, чтобы параллельные запросы не обошли его
+    const [run] = await db.query<{ id: string }>('insert into makeover_ai_runs (membership_id) values ($1) returning id', [membership.id]);
+    const [job] = await db.query<{ id: string }>('insert into makeover_ai (membership_id, model) values ($1, $2) returning id', [membership.id, lookAi.model]);
+    const analyzer = lookAi;
+    const log = req.log;
+    const task = (async () => {
+      try {
+        const result = await analyzer.analyze({ photos, sex: u?.sex ?? null });
+        await db.query(`update makeover_ai set status = 'done', result = $2 where id = $1`, [job.id, JSON.stringify(result)]);
+      } catch (e) {
+        let message = 'Сервис ИИ не ответил. Попробуйте ещё раз';
+        if (e instanceof LookAiError) message = e.message;
+        else if (e instanceof Anthropic.RateLimitError) message = 'Сервис ИИ перегружен. Попробуйте через пару минут';
+        else if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+          message = 'ИИ-разбор временно недоступен';
+          log.error(e, 'ИИ-разбор: ключ Anthropic не принят');
+        } else log.error(e, 'ИИ-разбор: ошибка');
+        // ответ без разбора (отказ) засчитывается в лимит; сбой сервиса — нет
+        if (!(e instanceof LookAiError)) await db.query('delete from makeover_ai_runs where id = $1', [run.id]);
+        await db.query(`update makeover_ai set status = 'failed', error = $2 where id = $1`, [job.id, message]);
+      }
+    })().catch((e) => log.error(e, 'ИИ-разбор: не удалось сохранить результат'));
+    aiTasks.add(task);
+    void task.finally(() => aiTasks.delete(task));
+    return reply.code(202).send({ id: job.id, status: 'pending' });
   });
 
   /** Фото кадра контрольного дня; если кадр уже был — заменяется. */
@@ -141,13 +233,11 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth }: 
     return m;
   }
 
-  /** Make Over участника для тренера: фото, цветотип, план, индекс. Просмотр — в журнал доступа участника. */
+  /** Make Over участника для тренера: фото, цветотип, план, индекс. */
   app.get('/mod/members/:id/makeover', async (req) => {
     const { id } = parse(z.object({ id: zId }), req.params);
     const m = await memberForTeam(req.userId, id);
-    const data = await buildMakeover(db, auth, m.id, m.stream_id, todayIn(m.timezone));
-    if (data.photos.length) await logAccess(db, req.userId, m.id, 'makeover');
-    return data;
+    return buildMakeover(db, auth, m.id, m.stream_id, todayIn(m.timezone), !!lookAi);
   });
 
   /** Тренер подтверждает или меняет цветотип. */

@@ -123,13 +123,20 @@ export function streamPlan(plan: unknown): { plan: PlanDay[]; custom: boolean } 
 }
 
 /** Всё о Make Over участника: и для него самого, и для команды потока. Ссылки на фото — на 30 минут. */
-export async function buildMakeover(q: Queryable, auth: AuthService, membershipId: string, streamId: string, today: string) {
+/** ИИ-разборов на участника за сутки: сервис платный. */
+export const AI_PER_DAY = 3;
+/** Разбор, который «идёт» дольше этого, считается прерванным (например, сервер перезапускали). */
+export const AI_STALE_MINUTES = 10;
+/** Редакция текстов согласий внутри Make Over (на фото и на ИИ) — пишется в журнал согласий. */
+export const MAKEOVER_CONSENT_VERSION = '2026-12-07';
+
+export async function buildMakeover(q: Queryable, auth: AuthService, membershipId: string, streamId: string, today: string, aiAvailable = false) {
   const [s] = await q.query<{ makeover_start: string | null; makeover_plan: unknown }>(
     'select makeover_start::text as makeover_start, makeover_plan from streams where id = $1',
     [streamId],
   );
-  const [p] = await q.query<{ photo_consent_at: Date | null; season: string | null; season_confirmed: boolean }>(
-    'select photo_consent_at, season, season_confirmed from makeover_profiles where membership_id = $1',
+  const [p] = await q.query<{ photo_consent_at: Date | null; ai_consent_at: Date | null; season: string | null; season_confirmed: boolean }>(
+    'select photo_consent_at, ai_consent_at, season, season_confirmed from makeover_profiles where membership_id = $1',
     [membershipId],
   );
   const photos = await q.query<{ id: string; checkpoint: number; shot: string; created_at: Date }>(
@@ -138,6 +145,16 @@ export async function buildMakeover(q: Queryable, auth: AuthService, membershipI
   );
   const done = await q.query<{ day: number; item: number }>('select day, item from makeover_done where membership_id = $1 order by day, item', [membershipId]);
   const marks = await q.query<Mark>('select area, checkpoint, level from makeover_marks where membership_id = $1', [membershipId]);
+  const [ai] = await q.query<{ id: string; model: string; result: unknown; created_at: Date }>(
+    `select id, model, result, created_at from makeover_ai where membership_id = $1 and status = 'done' order by created_at desc limit 1`,
+    [membershipId],
+  );
+  // последний запуск, если он ещё идёт или не удался
+  const [last] = await q.query<{ status: string; error: string | null; created_at: Date; stale: boolean }>(
+    `select status, error, created_at, created_at < now() - interval '${AI_STALE_MINUTES} minutes' as stale
+     from makeover_ai where membership_id = $1 order by created_at desc limit 1`,
+    [membershipId],
+  );
   const { plan, custom } = streamPlan(s?.makeover_plan);
   const day = makeoverDay(s?.makeover_start ?? null, today);
   const doneMap: Record<number, number[]> = {};
@@ -157,7 +174,26 @@ export async function buildMakeover(q: Queryable, auth: AuthService, membershipI
     ),
     marks,
     index: beautyIndex(marks),
+    aiAvailable,
+    aiConsent: !!p?.ai_consent_at,
+    ai: ai ? { id: ai.id, model: ai.model, createdAt: ai.created_at, result: ai.result } : null,
+    aiLeft: Math.max(0, AI_PER_DAY - (await aiRunsToday(q, membershipId))),
+    aiRun:
+      !last || last.status === 'done'
+        ? null
+        : last.status === 'pending' && !last.stale
+          ? { status: 'pending' as const, error: null, createdAt: last.created_at }
+          : { status: 'failed' as const, error: last.error ?? 'Разбор прервался. Попробуйте ещё раз', createdAt: last.created_at },
   };
+}
+
+/** Сколько обращений к ИИ было за последние сутки (для лимита AI_PER_DAY). */
+export async function aiRunsToday(q: Queryable, membershipId: string) {
+  const [{ n }] = await q.query<{ n: number }>(
+    `select count(*)::int as n from makeover_ai_runs where membership_id = $1 and created_at > now() - interval '1 day'`,
+    [membershipId],
+  );
+  return n;
 }
 
 export function planProgress(plan: PlanDay[], done: { day: number; item: number }[]) {

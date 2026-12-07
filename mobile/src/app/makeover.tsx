@@ -58,6 +58,7 @@ export default function MakeOverScreen() {
           <Caption>Мой образ</Caption>
           <PhotosCard data={data} />
           <ColorCard data={data} />
+          <AiCard data={data} />
           <BeautyIndexCard index={data.index} />
           {data.index ? (
             <Card style={{ gap: 6 }}>
@@ -157,6 +158,29 @@ function ColorCard({ data }: { data: Data }) {
         <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
       </View>
       {s ? <Swatches list={s.palette} size={18} /> : null}
+    </Card>
+  );
+}
+
+function AiCard({ data }: { data: Data }) {
+  const s = seasonById(data.ai?.result.color.season);
+  const sub = !data.aiAvailable
+    ? 'скоро: цветотип, стрижка, стиль по вашим фото'
+    : data.aiRun?.status === 'pending'
+      ? 'разбираем образ…'
+      : data.ai
+        ? `${s ? s.name + ' · ' : ''}разбор от ${formatDayMonth(data.ai.createdAt.slice(0, 10))}`
+        : 'цветотип, стрижка, уход и стиль по вашим фото';
+  return (
+    <Card onPress={() => router.push('/makeover-ai')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#14283D', alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="sparkles-outline" size={20} color={ACCENT} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={font.title}>ИИ-разбор образа</Text>
+        <Small style={{ fontSize: 12 }}>{sub}</Small>
+      </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
     </Card>
   );
 }

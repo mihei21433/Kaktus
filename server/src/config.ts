@@ -57,6 +57,8 @@ export function loadConfig(overrides: Partial<Record<string, string>> = {}) {
       from: get('EMAIL_FROM') ?? 'Кактус <no-reply@kaktus.kz>',
     },
     push: { enabled: (get('PUSH_ENABLED') ?? 'false') === 'true' },
+    /** ИИ-разбор Make Over (Anthropic): без ключа кнопка «Разобрать» отвечает «не настроено» */
+    anthropic: { apiKey: get('ANTHROPIC_API_KEY') ?? '', model: get('MAKEOVER_AI_MODEL') ?? 'claude-opus-5-5' },
   };
 }
 

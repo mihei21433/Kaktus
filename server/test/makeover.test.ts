@@ -8,7 +8,10 @@ import { after, before, describe, it } from 'node:test';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { Db, migrate, openDb } from '../src/db/index.js';
-import { beautyIndex, currentCheckpoint, DEFAULT_PLAN, makeoverDay } from '../src/makeover.js';
+import Anthropic from '@anthropic-ai/sdk';
+
+import { AI_PER_DAY, beautyIndex, currentCheckpoint, DEFAULT_PLAN, makeoverDay } from '../src/makeover.js';
+import { LookAiError, LookInput, LookResult } from '../src/makeover-ai.js';
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -149,14 +152,14 @@ describe('Make Over', () => {
     assert.equal((await call('GET', '/v1/files/makeover/abc')).status, 403);
   });
 
-  it('фото видит команда своего потока (с записью в журнал), но не модератор другого потока', async () => {
+  it('фото видит команда своего потока (без записи в журнал), но не модератор другого потока', async () => {
     assert.equal((await call('GET', `/v1/mod/members/${membershipId}/makeover`, otherMod.accessToken)).status, 404);
     assert.equal((await call('GET', `/v1/mod/members/${membershipId}/makeover`, anna.accessToken)).status, 403);
     const r = await call('GET', `/v1/mod/members/${membershipId}/makeover`, mod.accessToken);
     assert.equal(r.status, 200);
     assert.equal((r.body as unknown as Makeover).photos.length, 2);
     const log = (await call('GET', '/v1/me/access-log', anna.accessToken)).body as unknown as { kind: string }[];
-    assert.ok(log.some((x) => x.kind === 'makeover'));
+    assert.equal(log.length, 0, 'просмотр фото Make Over в журнал не пишется');
     assert.equal((await call('GET', `/v1/mod/members/${membershipId}/makeover`, trainer.accessToken)).status, 200, 'тренер видит все потоки');
   });
 
@@ -238,5 +241,174 @@ describe('Make Over', () => {
     assert.equal(d.consent, false);
     assert.deepEqual(d.photos, []);
     assert.equal(d.season, 'light-summer', 'цветотип остаётся');
+  });
+});
+
+/** Пример ответа ИИ по схеме LookResult. */
+const LOOK: LookResult = {
+  photoQuality: { ok: true, issues: [] },
+  color: { season: 'soft-autumn', confidence: 'medium', undertone: 'warm', contrast: 'low', depth: 'medium', chroma: 'soft', why: 'Мягкий тёплый подтон.', alternative: 'soft-summer' },
+  face: { shape: 'овал', features: 'выразительные глаза' },
+  hair: { cuts: ['каре до плеч'], colors: ['тёплый каштан'], avoid: 'холодный пепельный', masterNote: 'Каре до плеч, тёплый каштан.' },
+  brows: 'мягкая дуга',
+  makeupOrGrooming: 'тёплые нюдовые тона',
+  skin: 'увлажнение и SPF',
+  style: { direction: 'quiet-luxury', why: 'спокойная элегантность', silhouettes: ['прямой жакет'], keyPieces: ['кашемировый джемпер'], avoid: 'кислотные цвета' },
+  first14: ['стрижка', 'разбор гардероба', 'осанка 10 минут в день'],
+  summary: 'Тёплая мягкая палитра и спокойная классика.',
+};
+
+describe('Make Over: ИИ-разбор', () => {
+  let aiApp: Awaited<ReturnType<typeof buildApp>>;
+  const calls: LookInput[] = [];
+  let mode: 'ok' | 'decline' | 'busy' = 'ok';
+  let user: { accessToken: string; userId: string };
+  let coach: { accessToken: string; userId: string };
+  let membershipId = '';
+
+  async function req(method: string, url: string, token?: string, body?: unknown, type?: string): Promise<Res> {
+    const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+    if (type) headers['content-type'] = type;
+    const res = await aiApp.inject({ method: method as 'GET', url, headers, payload: body as string });
+    return { status: res.statusCode, body: res.json(), raw: res.rawPayload };
+  }
+
+  /** Запустить разбор и дождаться, пока фоновая задача закончится. */
+  async function runAi() {
+    const r = await req('POST', '/v1/me/makeover/ai', user.accessToken);
+    if (r.status !== 202) return { start: r, data: null };
+    for (let i = 0; i < 100; i++) {
+      const d = (await req('GET', '/v1/me/makeover', user.accessToken)).body;
+      if ((d.aiRun as { status: string } | null)?.status !== 'pending') return { start: r, data: d };
+      await new Promise((ok) => setTimeout(ok, 10));
+    }
+    throw new Error('разбор не закончился');
+  }
+
+  before(async () => {
+    aiApp = await buildApp(db, loadConfig({ NODE_ENV: 'test', DEV_RETURN_CODES: 'true', UPLOAD_DIR: uploads }), {
+      logger: false,
+      messenger: { sendSms: async () => {}, sendEmail: async () => {} },
+      push: { notifyUser: async () => {} },
+      lookAi: {
+        model: 'test-model',
+        async analyze(input) {
+          calls.push(input);
+          if (mode === 'decline') throw new LookAiError('Сервис ИИ отказался разбирать эти фото');
+          if (mode === 'busy') throw new Anthropic.RateLimitError(429, undefined, 'rate limited', new Headers());
+          return LOOK;
+        },
+      },
+    });
+  });
+  after(() => aiApp.close());
+
+  it('без ключа ИИ-разбор недоступен', async () => {
+    const u = await login('+77070000020');
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [u.userId]);
+    coach = u;
+    user = await login('+77070000021');
+    await db.query(`update users set sex = 'female' where id = $1`, [user.userId]);
+    const s = (await call('POST', '/v1/mod/streams', coach.accessToken, { name: 'VP 72', requireApproval: false })).body;
+    await call('POST', '/v1/me/consent', user.accessToken, { version: 'v1' });
+    assert.equal((await call('POST', '/v1/me/join', user.accessToken, { code: s.code })).status, 200);
+    const [m] = await db.query<{ id: string }>('select id from memberships where user_id = $1', [user.userId]);
+    membershipId = m.id;
+    const d = (await call('GET', '/v1/me/makeover', user.accessToken)).body;
+    assert.equal(d.aiAvailable, false);
+    assert.equal(d.ai, null);
+    const r = await call('POST', '/v1/me/makeover/ai', user.accessToken);
+    assert.equal(r.status, 503);
+    assert.equal(r.body.error, 'ai_unavailable');
+    const d2 = (await req('GET', '/v1/me/makeover', user.accessToken)).body;
+    assert.equal(d2.aiAvailable, true);
+    assert.equal(d2.aiConsent, false);
+    assert.equal(d2.aiLeft, AI_PER_DAY);
+  });
+
+  it('нужны отдельное согласие на ИИ и фото анфас', async () => {
+    const no = await req('POST', '/v1/me/makeover/ai', user.accessToken);
+    assert.equal(no.status, 409);
+    assert.equal(no.body.error, 'no_ai_consent');
+    assert.equal((await req('POST', '/v1/me/makeover/ai-consent', user.accessToken)).status, 200);
+    const noPhoto = await req('POST', '/v1/me/makeover/ai', user.accessToken);
+    assert.equal(noPhoto.status, 409);
+    assert.equal(noPhoto.body.error, 'no_front_photo');
+    assert.equal(calls.length, 0, 'в ИИ ничего не ушло');
+    const log = await db.query<{ kind: string }>('select kind from consent_log where user_id = $1 order by accepted_at', [user.userId]);
+    assert.ok(log.some((l) => l.kind === 'makeover_ai'), 'согласие на ИИ в журнале согласий');
+  });
+
+  it('разбор идёт в фоне с последними фото каждого кадра и полом; результат видят участница и тренер', async () => {
+    assert.equal((await req('POST', '/v1/me/makeover/consent', user.accessToken)).status, 200);
+    const [c] = await db.query<{ kind: string }>(`select kind from consent_log where user_id = $1 and kind = 'makeover_photos'`, [user.userId]);
+    assert.ok(c, 'согласие на хранение фото в журнале согласий');
+    for (const url of ['/v1/me/makeover/photos/1/front', '/v1/me/makeover/photos/14/front', '/v1/me/makeover/photos/1/full']) {
+      assert.equal((await req('PUT', url, user.accessToken, JPG, 'image/jpeg')).status, 200);
+    }
+    const { start, data: d } = await runAi();
+    assert.equal(start.status, 202, JSON.stringify(start.body));
+    assert.equal(start.body.status, 'pending');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].photos.map((p) => p.shot).sort(), ['front', 'full'], 'по кадру — одно, самое свежее фото');
+    assert.equal(calls[0].photos[0].data.length, JPG.length);
+    assert.equal(calls[0].sex, 'female');
+    assert.ok(d);
+    assert.equal(d.aiRun, null);
+    assert.equal(d.aiConsent, true);
+    assert.equal(d.aiLeft, AI_PER_DAY - 1);
+    assert.equal((d.ai as { model: string; result: LookResult }).model, 'test-model');
+    assert.equal((d.ai as { result: LookResult }).result.color.season, 'soft-autumn');
+    const mod = (await req('GET', `/v1/mod/members/${membershipId}/makeover`, coach.accessToken)).body;
+    assert.equal((mod.ai as { result: LookResult }).result.style.direction, 'quiet-luxury');
+  });
+
+  it('второй разбор, пока идёт первый, не запускается', async () => {
+    const [job] = await db.query<{ id: string }>(`insert into makeover_ai (membership_id, model) values ($1, 'test-model') returning id`, [membershipId]);
+    const r = await req('POST', '/v1/me/makeover/ai', user.accessToken);
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'ai_running');
+    assert.equal(((await req('GET', '/v1/me/makeover', user.accessToken)).body.aiRun as { status: string }).status, 'pending');
+    // зависший разбор (сервер перезапускали) показывается как прерванный
+    await db.query(`update makeover_ai set created_at = now() - interval '30 minutes' where membership_id = $1 and status = 'done'`, [membershipId]);
+    await db.query(`update makeover_ai set created_at = now() - interval '11 minutes' where id = $1`, [job.id]);
+    const d = (await req('GET', '/v1/me/makeover', user.accessToken)).body;
+    assert.equal((d.aiRun as { status: string }).status, 'failed');
+    assert.equal((d.ai as { result: LookResult }).result.color.season, 'soft-autumn', 'прежний готовый разбор остаётся');
+    await db.query('delete from makeover_ai where id = $1', [job.id]);
+  });
+
+  it('отказ ИИ и перегрузка сервиса — понятные ошибки; лимит в сутки', async () => {
+    mode = 'decline';
+    const declined = await runAi();
+    assert.equal(declined.start.status, 202);
+    assert.deepEqual(
+      { status: (declined.data!.aiRun as { status: string }).status, error: (declined.data!.aiRun as { error: string }).error },
+      { status: 'failed', error: 'Сервис ИИ отказался разбирать эти фото' },
+    );
+    mode = 'busy';
+    const busy = await runAi();
+    assert.match(String((busy.data!.aiRun as { error: string }).error), /перегружен/);
+    assert.equal(busy.data!.aiLeft, AI_PER_DAY - 2, 'перегрузка не тратит лимит, отказ тратит');
+    mode = 'ok';
+    const ok = await runAi();
+    assert.equal(ok.data!.aiRun, null);
+    assert.equal(ok.data!.aiLeft, 0);
+    const limit = await req('POST', '/v1/me/makeover/ai', user.accessToken);
+    assert.equal(limit.status, 429);
+    assert.equal(limit.body.error, 'ai_limit');
+  });
+
+  it('отзыв согласия на ИИ удаляет разборы, но не обнуляет лимит', async () => {
+    assert.equal((await req('DELETE', '/v1/me/makeover/ai-consent', user.accessToken)).status, 200);
+    const d = (await req('GET', '/v1/me/makeover', user.accessToken)).body;
+    assert.equal(d.aiConsent, false);
+    assert.equal(d.ai, null);
+    assert.equal(d.aiLeft, 0);
+    const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from makeover_ai where membership_id = $1', [membershipId]);
+    assert.equal(n, 0);
+    assert.equal((d.photos as unknown[]).length, 3, 'фото остаются — это отдельное согласие');
+    await req('POST', '/v1/me/makeover/ai-consent', user.accessToken);
+    assert.equal((await req('POST', '/v1/me/makeover/ai', user.accessToken)).status, 429, 'повторное согласие не даёт новых разборов сверх лимита');
   });
 });

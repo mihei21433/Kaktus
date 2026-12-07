@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { LookResultView } from '@/components/makeover-ai-result';
 import { ACCENT, BeautyIndexCard, CheckpointChips, SeasonDetails, ShotRow, checkpointTitle } from '@/components/makeover-ui';
 import { LoadState } from '@/components/mod-ui';
 import { errorText } from '@/data/analyses';
@@ -21,6 +22,7 @@ export function MakeoverTab({ memberId }: { memberId: string }) {
   const [cp, setCp] = useState<number | null>(null);
   const [markCp, setMarkCp] = useState<number | null>(null);
   const [seasonMenu, setSeasonMenu] = useState(false);
+  const [showAi, setShowAi] = useState(false);
 
   if (!data) return <LoadState loading={loading} error={error} onRetry={reload} />;
 
@@ -69,7 +71,6 @@ export function MakeoverTab({ memberId }: { memberId: string }) {
               <ShotRow photos={data.photos} checkpoint={1} shots={SHOTS} height={110} />
             </>
           ) : null}
-          <Small style={{ fontSize: 11 }}>Просмотр фото записывается в журнал доступа участника.</Small>
         </>
       )}
 
@@ -113,6 +114,39 @@ export function MakeoverTab({ memberId }: { memberId: string }) {
           ) : null}
         </Card>
       ) : null}
+
+      <Caption>ИИ-разбор</Caption>
+      {data.ai ? (
+        <>
+          <Card style={{ gap: 8 }}>
+            <Small color={colors.text}>
+              ИИ предлагает цветотип «{seasonById(data.ai.result.color.season)?.name ?? data.ai.result.color.season}» — гипотеза, проверьте драпировкой вживую.
+            </Small>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {data.ai.result.color.season !== data.season || !data.seasonConfirmed ? (
+                <Button
+                  title="Принять цветотип"
+                  small
+                  style={{ flex: 1 }}
+                  onPress={() => void save('season', { season: data.ai!.result.color.season, confirmed: true })}
+                />
+              ) : null}
+              <Button title={showAi ? 'Скрыть разбор' : 'Весь разбор'} variant="secondary" small style={{ flex: 1 }} onPress={() => setShowAi(!showAi)} />
+            </View>
+          </Card>
+          {showAi ? <LookResultView result={data.ai.result} createdAt={data.ai.createdAt} forTeam /> : null}
+        </>
+      ) : (
+        <Card>
+          <Small color={colors.text}>
+            {!data.aiAvailable
+              ? 'ИИ-разбор ещё не подключён на сервере.'
+              : data.aiConsent
+                ? 'Участник ещё не запускал разбор.'
+                : 'Участник не давал согласия на передачу фото в сервис ИИ.'}
+          </Small>
+        </Card>
+      )}
 
       <Caption>Индекс образа</Caption>
       <BeautyIndexCard index={data.index} />

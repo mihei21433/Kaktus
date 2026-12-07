@@ -224,3 +224,21 @@ export const RESOURCES: { title: string; subtitle: string; url: string }[] = [
   { title: 'Alex Costa — мужской стиль', subtitle: 'стрижки, укладки, уход, гардероб', url: 'https://www.youtube.com/results?search_query=Alex+Costa+style' },
   { title: 'Pinterest — доска нового образа', subtitle: 'причёски, образы, аксессуары', url: 'https://www.pinterest.com/search/pins/?q=makeover%20inspiration' },
 ];
+
+/** Визуальные направления образа (ИИ-разбор выбирает одно). */
+export const STYLE_DIRECTIONS: Record<string, { name: string; about: string }> = {
+  'quiet-luxury': { name: 'Quiet Luxury', about: 'спокойная дорогая классика: качество, крой, сдержанные цвета' },
+  'clean-aesthetic': { name: 'Clean Aesthetic', about: 'свежесть и простота: светлые базовые вещи, ухоженность без лишнего' },
+  'dark-feminine': { name: 'Dark Feminine', about: 'глубокие цвета, выразительность, загадка' },
+  'avant-garde': { name: 'Avant-garde', about: 'смелые формы и акценты, образ как высказывание' },
+  'masculine-power': { name: 'Masculine Power', about: 'сила и собранность: чёткий силуэт, структура, минимум деталей' },
+  'modern-gentleman': { name: 'Modern Gentleman', about: 'современная классика: аккуратность, хорошая посадка, детали' },
+};
+
+export const AI_CONFIDENCE: Record<string, string> = { low: 'низкая уверенность', medium: 'средняя уверенность', high: 'высокая уверенность' };
+export const AI_TRAITS = {
+  undertone: { warm: 'тёплый', cool: 'холодный', neutral: 'нейтральный' } as Record<string, string>,
+  contrast: { low: 'низкий', medium: 'средний', high: 'высокий' } as Record<string, string>,
+  depth: { light: 'светлая', medium: 'средняя', deep: 'глубокая' } as Record<string, string>,
+  chroma: { soft: 'мягкая', medium: 'средняя', bright: 'яркая' } as Record<string, string>,
+};
