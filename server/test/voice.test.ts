@@ -8,12 +8,13 @@ import { after, before, describe, it } from 'node:test';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { Db, migrate, openDb } from '../src/db/index.js';
-import { todayIn } from '../src/lib/time.js';
+import { addDays, todayIn } from '../src/lib/time.js';
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 const uploads = mkdtempSync(path.join(tmpdir(), 'kaktus-uploads-'));
 const today = todayIn('Asia/Almaty');
+const yesterday = addDays(today, -1);
 const audio = Buffer.concat([Buffer.from('ftypM4A '), Buffer.alloc(4000, 7)]);
 const VOICE_MAX_MB = 8; // в тесте предел маленький, чтобы проверить его быстро
 
@@ -53,6 +54,7 @@ const voiceFiles = () => (existsSync(path.join(uploads, 'voice')) ? readdirSync(
 describe('Голосовые заявления', () => {
   let mod: { accessToken: string; userId: string };
   let anna: { accessToken: string; userId: string };
+  let boris: { accessToken: string; userId: string };
   let membershipId: string;
 
   it('подготовка', async () => {
@@ -62,6 +64,9 @@ describe('Голосовые заявления', () => {
     anna = await login('+77030000001');
     await call('POST', '/v1/me/consent', anna.accessToken, { version: 'v1' });
     await call('POST', '/v1/me/join', anna.accessToken, { code: s.body.code });
+    boris = await login('+77030000002');
+    await call('POST', '/v1/me/consent', boris.accessToken, { version: 'v1' });
+    await call('POST', '/v1/me/join', boris.accessToken, { code: s.body.code });
     membershipId = (await db.query<{ id: string }>('select id from memberships where user_id = $1', [anna.userId]))[0].id;
   });
 
@@ -82,24 +87,40 @@ describe('Голосовые заявления', () => {
 
   it('длинная запись (полтора часа) принимается — ограничения в 2 минуты нет', async () => {
     const long = Buffer.alloc(5 * 1024 * 1024, 3); // ~5 МБ ≈ 10 минут речи; длительность — 90 минут
-    const r = await call('PUT', `/v1/me/statements/${today}/voice?duration=5400`, anna.accessToken, long, 'audio/mp4');
+    const r = await call('PUT', `/v1/me/statements/${yesterday}/voice?duration=5400`, anna.accessToken, long, 'audio/mp4');
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const st = await call('GET', '/v1/me/state', anna.accessToken);
-    assert.equal((st.body.statements as Record<string, { durationSec: number }>)[today].durationSec, 5400);
-    assert.equal((await call('GET', `/v1/me/statements/${today}/audio`, anna.accessToken)).raw.length, long.length);
+    assert.equal((st.body.statements as Record<string, { durationSec: number }>)[yesterday].durationSec, 5400);
+    assert.equal((await call('GET', `/v1/me/statements/${yesterday}/audio`, anna.accessToken)).raw.length, long.length);
   });
 
   it('технический предел размера: больше — 413, недописанный файл удаляется', async () => {
     const before = voiceFiles().length;
     const huge = Buffer.alloc(VOICE_MAX_MB * 1024 * 1024 + 1024, 1);
-    const r = await call('PUT', `/v1/me/statements/${today}/voice?duration=60`, anna.accessToken, huge, 'audio/mp4');
+    const r = await call('PUT', `/v1/me/statements/${today}/voice?duration=60`, boris.accessToken, huge, 'audio/mp4');
     assert.equal(r.status, 413);
     assert.equal(voiceFiles().length, before);
   });
 
-  it('перезапись заменяет файл, а не копит их', async () => {
-    await call('PUT', `/v1/me/statements/${today}/voice?duration=55`, anna.accessToken, audio, 'audio/mp4');
-    assert.equal(voiceFiles().length, 1);
+  it('отправленное заявление нельзя переписать, заменить или удалить', async () => {
+    const before = voiceFiles().length;
+    const again = await call('PUT', `/v1/me/statements/${today}/voice?duration=55`, anna.accessToken, audio, 'audio/mp4');
+    assert.equal(again.status, 409);
+    assert.equal(again.body.error, 'statement_sent');
+    assert.equal((await call('PUT', `/v1/me/statements/${today}`, anna.accessToken, { text: 'Передумала' })).status, 409);
+    assert.equal((await call('DELETE', `/v1/me/statements/${today}`, anna.accessToken)).status, 409);
+    assert.equal(voiceFiles().length, before, 'лишние файлы не копятся');
+    const st = await call('GET', '/v1/me/state', anna.accessToken);
+    const t = (st.body.statements as Record<string, { kind: string; durationSec: number }>)[today];
+    assert.equal(t.kind, 'voice');
+    assert.equal(t.durationSec, 40);
+  });
+
+  it('текстовое заявление тоже отправляется один раз', async () => {
+    assert.equal((await call('PUT', `/v1/me/statements/${today}`, boris.accessToken, { text: 'Сегодня иду к цели' })).status, 200);
+    assert.equal((await call('PUT', `/v1/me/statements/${today}`, boris.accessToken, { text: 'Другой текст' })).status, 409);
+    const st = await call('GET', '/v1/me/state', boris.accessToken);
+    assert.equal((st.body.statements as Record<string, { text: string }>)[today].text, 'Сегодня иду к цели');
   });
 
   it('участник и его модератор слушают запись', async () => {
@@ -113,7 +134,7 @@ describe('Голосовые заявления', () => {
     const dossier = await call('GET', `/v1/mod/members/${membershipId}`, mod.accessToken);
     const day = (dossier.body.days as { statement: { kind: string; durationSec: number } }[])[0];
     assert.equal(day.statement.kind, 'voice');
-    assert.equal(day.statement.durationSec, 55);
+    assert.equal(day.statement.durationSec, 40);
   });
 
   it('подписанная ссылка: открывается без входа, подделку и чужого не пускает', async () => {
@@ -136,18 +157,8 @@ describe('Голосовые заявления', () => {
     assert.equal((await call('GET', `/v1/mod/members/${membershipId}/statements/${today}/audio-link`, other.accessToken)).status, 404);
   });
 
-  it('текстовое заявление вместо голоса удаляет файл', async () => {
-    assert.equal((await call('PUT', `/v1/me/statements/${today}`, anna.accessToken, { text: 'Передумала, пишу текстом' })).status, 200);
-    assert.equal(voiceFiles().length, 0);
-    assert.equal((await call('GET', `/v1/me/statements/${today}/audio`, anna.accessToken)).status, 404);
-  });
-
-  it('«Переписать» и удаление аккаунта удаляют файлы', async () => {
-    await call('PUT', `/v1/me/statements/${today}/voice?duration=10`, anna.accessToken, audio, 'audio/webm');
-    assert.equal(voiceFiles().length, 1);
-    await call('DELETE', `/v1/me/statements/${today}`, anna.accessToken);
-    assert.equal(voiceFiles().length, 0);
-    await call('PUT', `/v1/me/statements/${today}/voice?duration=10`, anna.accessToken, audio, 'audio/webm');
+  it('удаление аккаунта удаляет файлы', async () => {
+    assert.equal(voiceFiles().length, 2);
     assert.equal((await call('DELETE', '/v1/me', anna.accessToken)).status, 200);
     assert.equal(voiceFiles().length, 0);
   });

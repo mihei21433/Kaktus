@@ -343,15 +343,6 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
         sync('PUT', `/v1/me/statements/${date}/voice?duration=${durationSec}`, undefined, `statement ${date}`, { uri, mime: mimeType });
         return true;
       },
-      clearStatement() {
-        const date = todayKey();
-        setState((s) => {
-          const statements = { ...s.statements };
-          delete statements[date];
-          return { ...s, statements };
-        });
-        sync('DELETE', `/v1/me/statements/${date}`, undefined, `statement ${date}`);
-      },
 
       /* --- Шаги и нормативы --- */
       /** Шаги из телефона (Health Connect): за сегодня и 6 прошлых дней, только изменившиеся. */

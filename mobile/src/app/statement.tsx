@@ -49,17 +49,7 @@ export default function StatementScreen() {
           ) : (
             <Text style={{ color: colors.text, fontSize: 15, lineHeight: 21 }}>{sent.text}</Text>
           )}
-          <Button
-            title="Переписать"
-            variant="secondary"
-            onPress={() => {
-              if (sent.kind === 'text') {
-                setText(sent.text);
-                setMode('text');
-              }
-              actions.clearStatement();
-            }}
-          />
+          <Small style={{ fontSize: 12 }}>Заявление на сегодня принято, изменить его нельзя.</Small>
         </Card>
       ) : (
         <>

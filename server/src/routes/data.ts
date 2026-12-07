@@ -31,6 +31,8 @@ async function ownGoal(q: Queryable, membershipId: string, goalId: string) {
   return g;
 }
 
+const alreadySent = () => new ApiError(409, 'statement_sent', 'Заявление на этот день уже отправлено — изменить его нельзя');
+
 export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }: Deps) {
   /* --- Задачи --- */
   app.post('/me/tasks', async (req) => {
@@ -89,14 +91,13 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     const { membership, stream } = await requireMember(db, req.userId);
     if (!stream.modules || !(stream.modules as { statements?: boolean }).statements) throw forbidden('Раздел выключен модератором');
     checkDate(date, stream.timezone, 1, 0);
-    const [old] = await db.query<{ audio_path: string | null }>('select audio_path from statements where membership_id = $1 and date = $2', [membership.id, date]);
-    await db.query(
+    // заявление отправляется один раз: переписать или заменить его нельзя
+    const rows = await db.query(
       `insert into statements (membership_id, date, text, kind) values ($1, $2, $3, 'text')
-       on conflict (membership_id, date) do update
-         set text = excluded.text, kind = 'text', audio_path = null, duration_sec = null, sent_at = now()`,
+       on conflict (membership_id, date) do nothing returning 1`,
       [membership.id, date, b.text],
     );
-    await files.remove(old?.audio_path);
+    if (!rows.length) throw alreadySent();
     return { ok: true };
   });
 
@@ -113,6 +114,8 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     const { membership, stream } = await requireMember(db, req.userId);
     if (!(stream.modules as { statements?: boolean }).statements) throw forbidden('Раздел выключен модератором');
     checkDate(date, stream.timezone, 1, 0);
+    const [exists] = await db.query('select 1 from statements where membership_id = $1 and date = $2', [membership.id, date]);
+    if (exists) throw alreadySent();
     let saved: { rel: string; bytes: number };
     try {
       saved = await files.saveVoiceStream(membership.id, date, ext, req.body as Readable, cfg.voiceMaxBytes);
@@ -127,14 +130,15 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
       throw badRequest('empty_audio', 'Запись пустая — попробуйте ещё раз');
     }
     const rel = saved.rel;
-    const [old] = await db.query<{ audio_path: string | null }>('select audio_path from statements where membership_id = $1 and date = $2', [membership.id, date]);
-    await db.query(
+    const rows = await db.query(
       `insert into statements (membership_id, date, text, kind, audio_path, duration_sec) values ($1, $2, '', 'voice', $3, $4)
-       on conflict (membership_id, date) do update
-         set text = '', kind = 'voice', audio_path = excluded.audio_path, duration_sec = excluded.duration_sec, sent_at = now()`,
+       on conflict (membership_id, date) do nothing returning 1`,
       [membership.id, date, rel, duration],
     );
-    await files.remove(old?.audio_path);
+    if (!rows.length) {
+      await files.remove(rel);
+      throw alreadySent();
+    }
     return { ok: true, durationSec: duration };
   });
 
@@ -155,16 +159,11 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     return reply.header('Content-Type', f.type).header('Cache-Control', 'private, no-store').send(f.stream);
   });
 
+  /** Отправленное заявление не удаляется и не переписывается (старые версии приложения просили об этом). */
   app.delete('/me/statements/:date', async (req) => {
-    const { date } = parse(z.object({ date: zDate }), req.params);
-    const { membership, stream } = await requireMember(db, req.userId);
-    checkDate(date, stream.timezone, 1, 0);
-    const [s] = await db.query<{ audio_path: string | null }>(
-      'delete from statements where membership_id = $1 and date = $2 returning audio_path',
-      [membership.id, date],
-    );
-    await files.remove(s?.audio_path);
-    return { ok: true };
+    parse(z.object({ date: zDate }), req.params);
+    await requireMember(db, req.userId);
+    throw alreadySent();
   });
 
   /* --- Шаги и нормативы --- */
