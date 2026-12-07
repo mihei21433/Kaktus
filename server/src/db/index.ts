@@ -76,7 +76,7 @@ export async function migrate(db: Db, log: (m: string) => void = () => {}) {
   }
 }
 
-function splitSql(sql: string): string[] {
+export function splitSql(sql: string): string[] {
   return sql
     .split(/;\s*(?:\r?\n|$)/)
     .map((s) => s.replace(/^\s*--.*$/gm, '').trim())

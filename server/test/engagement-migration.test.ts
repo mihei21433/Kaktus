@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 
-import { Db, migrate, openDb } from '../src/db/index.js';
+import { Db, migrate, openDb, splitSql } from '../src/db/index.js';
 
 let db: Db;
 const sql = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/db/migrations/023_engagement_goal.sql'), 'utf8');
@@ -33,8 +33,11 @@ describe('Миграция «Вовлечение»', () => {
     };
     const live = await mk('LIVE01', false, '+77050000001');
     const old = await mk('OLD001', true, '+77050000002');
-    await db.query(sql);
-    await db.query(sql); // повторный запуск ничего не дублирует
+    const run = async () => {
+      for (const stmt of splitSql(sql)) await db.query(stmt);
+    };
+    await run();
+    await run(); // повторный запуск ничего не дублирует
     const goals = async (m: string) => (await db.query<{ title: string }>('select title from goals where membership_id = $1 order by position', [m])).map((r) => r.title);
     assert.deepEqual(await goals(live.m), ['Вовлечение']);
     assert.deepEqual(await goals(old.m), []);
