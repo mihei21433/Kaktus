@@ -45,6 +45,9 @@ export default function StreamMembersScreen() {
         </View>
       }>
       <AttentionSummary data={attention.data} streamId={id} />
+      <Card style={{ paddingVertical: 0 }}>
+        <RowLink title="Календарь потока" subtitle="встречи, уикенды, дни бадди" onPress={() => router.push({ pathname: '/mod/calendar/[id]', params: { id } })} />
+      </Card>
       {stream.data?.modules.blog ? (
         <Card style={{ paddingVertical: 0 }}>
           <RowLink title="Блог потока" subtitle="рилсы, посты, кто поддерживает коллег" onPress={() => router.push({ pathname: '/mod/blog/[id]', params: { id } })} />

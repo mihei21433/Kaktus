@@ -8,7 +8,7 @@ import { createPush } from './push.js';
 import { runDigest } from './digest.js';
 import { InstagramClient } from './instagram/client.js';
 import { runInstagramSync } from './instagram/sync.js';
-import { runReminders } from './reminders.js';
+import { runCalendarReminders, runReminders } from './reminders.js';
 import { ocrAvailable } from './recognition/ocr.js';
 
 const cfg = loadConfig();
@@ -44,6 +44,9 @@ const tick = () =>
   runReminders(db, push)
     .then((n) => n && app.log.info(`напоминаний отправлено: ${n}`))
     .catch((e) => app.log.error(e, 'ошибка напоминаний'))
+    .then(() => runCalendarReminders(db, push))
+    .then((n) => n && app.log.info(`напоминаний о календаре отправлено: ${n}`))
+    .catch((e) => app.log.error(e, 'ошибка напоминаний о календаре'))
     .then(() => runDigest(db, push))
     .then((n) => n && app.log.info(`утренних сводок отправлено: ${n}`))
     .catch((e) => app.log.error(e, 'ошибка утренней сводки'))

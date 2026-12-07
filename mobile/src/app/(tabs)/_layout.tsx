@@ -7,6 +7,7 @@ import { colors } from '@/theme';
 
 const TABS: TabDef[] = [
   { name: 'home', label: 'Главная', icon: 'grid-outline' },
+  { name: 'calendar', label: 'Календарь', icon: 'calendar-outline' },
   { name: 'progress', label: 'Прогресс', icon: 'stats-chart-outline' },
   { name: 'folder', label: 'Папка VP', icon: 'folder-open-outline' },
   { name: 'profile', label: 'Профиль', icon: 'person-outline' },

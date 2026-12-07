@@ -21,6 +21,7 @@ import { streamConfigRoutes } from './routes/stream-config.js';
 import { buildStreamWorkbook } from './export.js';
 import { InstagramClient } from './instagram/client.js';
 import { blogRoutes, instagramPublicRoutes } from './routes/blog.js';
+import { calendarRoutes } from './routes/calendar.js';
 import { folderRoutes } from './routes/folder.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
@@ -158,6 +159,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
         await streamConfigRoutes(r, deps);
         await blogRoutes(r, deps);
         await folderRoutes(r, deps);
+        await calendarRoutes(r, deps);
       });
     },
     { prefix: '/v1' },

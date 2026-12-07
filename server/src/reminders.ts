@@ -106,3 +106,45 @@ async function eveningText(db: Db, membershipId: string, date: string): Promise<
   if (left <= 0) return null;
   return ['Задачи дня', left === 1 ? 'Осталась одна задача — закройте день.' : `Осталось задач: ${left}. Отметьте сделанное.`];
 }
+
+/** Во сколько (на часах потока) напоминать о завтрашних событиях календаря. */
+export const CALENDAR_PUSH_AT = '20:00';
+
+/**
+ * Календарь: накануне вечером — пуш о событиях, которые начинаются завтра.
+ * Один пуш на участника на дату; несколько событий в один день — в одном тексте.
+ */
+export async function runCalendarReminders(db: Db, push: Push, now = new Date()): Promise<number> {
+  let sent = 0;
+  const streams = await db.query<{ id: string; timezone: string }>(
+    `select id, timezone from streams where archived_at is null and coalesce((reminders->>'enabled')::boolean, true)`,
+  );
+  for (const s of streams) {
+    const { date, minutes } = localClock(s.timezone, now);
+    const since = minutes - toMinutes(CALENDAR_PUSH_AT);
+    if (since < 0 || since >= WINDOW_MIN) continue;
+    const tomorrow = addDays(date, 1);
+    const events = await db.query<{ title: string; time: string }>(
+      'select title, time from calendar_events where stream_id = $1 and start_date = $2 order by time, title',
+      [s.id, tomorrow],
+    );
+    if (!events.length) continue;
+    const body = events.map((e) => (e.time ? `${e.title}, ${e.time}` : e.title)).join(' · ');
+    const members = await db.query<{ id: string; user_id: string }>(
+      `select m.id, m.user_id from memberships m
+       where m.stream_id = $1 and m.status = 'approved'
+         and not exists (select 1 from calendar_push_log l where l.membership_id = m.id and l.date = $2)`,
+      [s.id, tomorrow],
+    );
+    for (const m of members) {
+      const [ins] = await db.query(
+        'insert into calendar_push_log (membership_id, date) values ($1, $2) on conflict do nothing returning 1 as ok',
+        [m.id, tomorrow],
+      );
+      if (!ins) continue;
+      await push.notifyUser(m.user_id, 'Завтра в календаре', body, { type: 'calendar' });
+      sent++;
+    }
+  }
+  return sent;
+}
