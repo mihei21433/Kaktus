@@ -1,4 +1,4 @@
-/** Подсказки помощника на «Сегодня»: не больше двух, любую можно скрыть до завтра. */
+/** Подсказки помощника на главном экране: не больше двух, любую можно скрыть до завтра. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, type Href } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';

@@ -21,5 +21,5 @@ export default function Index() {
       return <Redirect href="/blocked" />;
   }
   if (!profile.completed) return <Redirect href="/profile-setup" />;
-  return <Redirect href="/today" />;
+  return <Redirect href="/home" />;
 }

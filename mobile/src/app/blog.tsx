@@ -57,7 +57,7 @@ export default function BlogScreen() {
 
   const s = status.data;
   return (
-    <Screen inTabs header={<Header title="Блог" rightLabel={s ? 'Лента' : undefined} onRight={s ? () => router.push('/blog-feed') : undefined} />}>
+    <Screen header={<Header title="Личный блог" onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))} rightLabel={s ? 'Лента' : undefined} onRight={s ? () => router.push('/blog-feed') : undefined} />}>
       {!s ? <LoadState loading={status.loading} error={status.error} onRetry={status.reload} /> : null}
 
       {s ? (

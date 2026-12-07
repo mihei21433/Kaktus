@@ -1,20 +1,21 @@
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { goalProgress, tasksForDate, useApp } from '@/data/store';
 import { Horizon, InterimGoal, StreamHorizon, streamHorizons, visibleGoals } from '@/data/types';
 import { addDays, diffDays, plural, todayKey } from '@/lib/date';
-import { Button, Caption, Card, Chip, LinkButton, ProgressBar, Screen, Segmented, Small, Tag, ui } from '@/ui';
+import { Button, Caption, Card, Chip, Header, LinkButton, ProgressBar, Screen, Segmented, Small, Tag, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
 type View_ = 'list' | 'overview';
 
 export default function GoalsScreen() {
+  const { state } = useApp();
   const [view, setView] = useState<View_>('list');
+  if (!state.membership.stream) return <Redirect href="/" />;
   return (
-    <Screen inTabs>
-      <Text style={font.h2}>Цели</Text>
+    <Screen header={<Header title="Цели" onBack={() => (router.canGoBack() ? router.back() : router.replace('/home'))} />}>
       <Segmented<View_>
         value={view}
         onChange={setView}
