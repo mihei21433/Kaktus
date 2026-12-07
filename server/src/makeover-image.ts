@@ -1,16 +1,19 @@
 /**
- * Make Over, этап 3: примерка образа. Фото участника правится сервисом генерации изображений
- * (Google Gemini, REST generateContent): новая причёска, макияж или груминг, одежда в выбранном стиле.
+ * Make Over, этап 3: примерка образа. Фото участника правится моделью GPT Image (OpenAI, Images API,
+ * правка фото): новая причёска, макияж или груминг, одежда в выбранном стиле.
  * Лицо, черты, фигура и фон должны остаться прежними — это примерка, а не «улучшение» внешности.
  */
+import { createHash } from 'node:crypto';
+
+import OpenAI, { toFile } from 'openai';
 import sharp from 'sharp';
 
 export type LookKind = 'hair' | 'face' | 'style';
-export type LookImager = { model: string; generate(input: { photo: Buffer; prompt: string }): Promise<Buffer> };
+export type LookImager = { model: string; generate(input: { photo: Buffer; prompt: string; user: string }): Promise<Buffer> };
 
-/** Сервис отказался или не вернул картинку — участнику показываем понятный текст, обращение засчитывается. */
+/** Сервис отказался менять фото (фильтр безопасности) — участнику понятный текст, обращение засчитывается. */
 export class LookImageDeclined extends Error {}
-/** Сбой сервиса (перегрузка, ключ, сеть) — обращение не засчитывается. */
+/** Сбой сервиса (перегрузка, ключ, деньги на счёте, сеть) — обращение не засчитывается. */
 export class LookImageFailed extends Error {
   constructor(
     message: string,
@@ -20,54 +23,57 @@ export class LookImageFailed extends Error {
   }
 }
 
-const API = 'https://generativelanguage.googleapis.com/v1beta/models';
-
 /** Фото уменьшается до 1536 px: модели этого хватает, запрос легче. */
 async function prepare(data: Buffer) {
-  return (await sharp(data).rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer()).toString('base64');
+  return sharp(data).rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
 }
 
-type GeminiPart = { text?: string; inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } };
-type GeminiResponse = {
-  candidates?: { content?: { parts?: GeminiPart[] }; finishReason?: string }[];
-  promptFeedback?: { blockReason?: string };
-};
+type Quality = 'low' | 'medium' | 'high';
 
-export function createLookImager(cfg: { apiKey: string; model: string }, fetchFn: typeof fetch = fetch): LookImager | null {
+export function createLookImager(
+  cfg: { apiKey: string; model: string; quality: string },
+  fetchFn?: typeof fetch,
+): LookImager | null {
   if (!cfg.apiKey) return null;
+  const client = new OpenAI({ apiKey: cfg.apiKey, timeout: 180_000, maxRetries: 1, ...(fetchFn ? { fetch: fetchFn } : {}) });
+  const quality: Quality = cfg.quality === 'low' || cfg.quality === 'high' ? cfg.quality : 'medium';
   return {
     model: cfg.model,
-    async generate({ photo, prompt }) {
-      let res: Response;
+    async generate({ photo, prompt, user }) {
       try {
-        res = await fetchFn(`${API}/${encodeURIComponent(cfg.model)}:generateContent`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: await prepare(photo) } }, { text: prompt }] }],
-            generationConfig: { responseModalities: ['IMAGE'] },
-          }),
-          signal: AbortSignal.timeout(150_000),
+        const res = await client.images.edit({
+          model: cfg.model,
+          image: await toFile(await prepare(photo), 'photo.jpg', { type: 'image/jpeg' }),
+          prompt,
+          size: '1024x1536',
+          quality,
+          output_format: 'jpeg',
+          output_compression: 90,
+          // gpt-image-1.5 по умолчанию слабее держит черты лица; у gpt-image-2 и новее параметр не нужен
+          ...(cfg.model.startsWith('gpt-image-1.5') ? { input_fidelity: 'high' as const } : {}),
+          // обезличенный идентификатор для системы безопасности OpenAI (не имя и не телефон)
+          safety_identifier: createHash('sha256').update(user).digest('hex').slice(0, 32),
         });
-      } catch {
-        throw new LookImageFailed('Сервис генерации не ответил. Попробуйте ещё раз', 0);
-      }
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        if (res.status === 429 || res.status >= 500) throw new LookImageFailed('Сервис генерации перегружен. Попробуйте через пару минут', res.status);
-        throw new LookImageFailed(`Сервис генерации вернул ошибку ${res.status}: ${text.slice(0, 300)}`, res.status);
-      }
-      const json = (await res.json()) as GeminiResponse;
-      const parts = json.candidates?.[0]?.content?.parts ?? [];
-      for (const p of parts) {
-        const data = p.inlineData?.data ?? p.inline_data?.data;
+        const b64 = res.data?.[0]?.b64_json;
+        if (!b64) throw new LookImageDeclined('Сервис не вернул картинку. Попробуйте ещё раз');
         // результат сохраняем в JPEG без метаданных
-        if (data) return sharp(Buffer.from(data, 'base64')).jpeg({ quality: 88 }).toBuffer();
+        return sharp(Buffer.from(b64, 'base64')).jpeg({ quality: 88 }).toBuffer();
+      } catch (e) {
+        if (e instanceof LookImageDeclined) throw e;
+        if (e instanceof OpenAI.BadRequestError && /moderation|safety/i.test(`${e.code ?? ''} ${e.message}`)) {
+          throw new LookImageDeclined('Сервис не стал менять это фото. Попробуйте другое фото или другой вариант');
+        }
+        if (e instanceof OpenAI.RateLimitError) {
+          if (e.code === 'insufficient_quota') throw new LookImageFailed('На счёте OpenAI закончились деньги', 429);
+          throw new LookImageFailed('Сервис генерации перегружен. Попробуйте через пару минут', 429);
+        }
+        if (e instanceof OpenAI.APIConnectionError) throw new LookImageFailed('Сервис генерации не ответил. Попробуйте ещё раз', 0);
+        if (e instanceof OpenAI.APIError) {
+          if ((e.status ?? 0) >= 500) throw new LookImageFailed('Сервис генерации перегружен. Попробуйте через пару минут', e.status ?? 500);
+          throw new LookImageFailed(`OpenAI вернул ошибку ${e.status}: ${e.message.slice(0, 300)}`, e.status ?? 0);
+        }
+        throw e;
       }
-      if (json.promptFeedback?.blockReason || json.candidates?.[0]?.finishReason) {
-        throw new LookImageDeclined('Сервис не стал менять это фото. Попробуйте другое фото или другой вариант');
-      }
-      throw new LookImageDeclined('Сервис не вернул картинку. Попробуйте ещё раз');
     },
   };
 }

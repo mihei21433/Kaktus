@@ -60,7 +60,7 @@ export async function buildApp(
     files: new FileStore(cfg.uploadDir),
     ig: new InstagramClient(cfg.instagram, opts.igFetch),
     lookAi: opts.lookAi !== undefined ? opts.lookAi : createLookAnalyzer(cfg.anthropic),
-    lookImager: opts.lookImager !== undefined ? opts.lookImager : createLookImager(cfg.gemini),
+    lookImager: opts.lookImager !== undefined ? opts.lookImager : createLookImager(cfg.openai),
   };
 
   // Аудио приходит «как есть» (тело запроса = файл)

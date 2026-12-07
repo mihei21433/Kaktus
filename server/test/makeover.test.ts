@@ -566,38 +566,47 @@ describe('Make Over: примерка образа', () => {
   });
 });
 
-describe('Make Over: клиент Gemini', () => {
-  const ok = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+describe('Make Over: клиент OpenAI (примерка)', () => {
+  const json = (body: unknown, status = 200) =>
+    (async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
 
   it('без ключа клиента нет', () => {
-    assert.equal(createLookImager({ apiKey: '', model: 'm' }), null);
+    assert.equal(createLookImager({ apiKey: '', model: 'm', quality: 'medium' }), null);
   });
 
-  it('отправляет фото и текст, возвращает картинку из ответа', async () => {
-    type Sent = { url: string; headers: Record<string, string>; body: { contents: { parts: Record<string, unknown>[] }[]; generationConfig: unknown } };
-    const box: { sent?: Sent } = {};
-    const img = (await import('sharp')).default({ create: { width: 8, height: 8, channels: 3, background: '#c00' } }).png().toBuffer();
+  it('отправляет фото и текст в правку изображений, возвращает JPEG', async () => {
+    const img = await (await import('sharp')).default({ create: { width: 8, height: 8, channels: 3, background: '#c00' } }).png().toBuffer();
+    const box: { url?: string; auth?: string; form?: FormData } = {};
     const fetchFn = (async (url: string, init: RequestInit) => {
-      box.sent = { url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) };
-      return ok({ candidates: [{ content: { parts: [{ text: 'вот' }, { inlineData: { mimeType: 'image/png', data: (await img).toString('base64') } }] } }] })();
+      box.url = String(url);
+      box.auth = new Headers(init.headers).get('authorization') ?? '';
+      box.form = await new Request('http://x', { method: 'POST', body: init.body as BodyInit, headers: init.headers, duplex: 'half' } as RequestInit).formData();
+      return new Response(JSON.stringify({ created: 1, data: [{ b64_json: img.toString('base64') }] }), { headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
-    const g = createLookImager({ apiKey: 'k', model: 'img-model' }, fetchFn)!;
-    const out = await g.generate({ photo: JPG, prompt: 'hair' });
+    const g = createLookImager({ apiKey: 'k', model: 'gpt-image-2', quality: 'medium' }, fetchFn)!;
+    const out = await g.generate({ photo: JPG, prompt: 'hair', user: 'membership-1' });
     assert.equal(out[0], 0xff, 'результат — JPEG');
-    const s = box.sent;
-    assert.ok(s);
-    assert.match(s.url, /\/v1beta\/models\/img-model:generateContent$/);
-    assert.equal(s.headers['x-goog-api-key'], 'k');
-    assert.deepEqual(s.body.generationConfig, { responseModalities: ['IMAGE'] });
-    const parts = s.body.contents[0].parts;
-    assert.equal((parts[0].inline_data as { mime_type: string }).mime_type, 'image/jpeg');
-    assert.equal(parts[1].text, 'hair');
+    assert.match(box.url!, /\/v1\/images\/edits$/);
+    assert.equal(box.auth, 'Bearer k');
+    const f = box.form!;
+    assert.equal(f.get('model'), 'gpt-image-2');
+    assert.equal(f.get('prompt'), 'hair');
+    assert.equal(f.get('quality'), 'medium');
+    assert.equal(f.get('output_format'), 'jpeg');
+    assert.equal(f.get('input_fidelity'), null, 'для gpt-image-2 параметр не передаётся');
+    assert.ok(f.get('image') instanceof Blob);
+    assert.match(String(f.get('safety_identifier')), /^[0-9a-f]{32}$/, 'вместо данных участника — обезличенный хеш');
   });
 
-  it('без картинки — отказ; 429 — сбой сервиса', async () => {
-    const declined = createLookImager({ apiKey: 'k', model: 'm' }, ok({ candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [] } }] }) as unknown as typeof fetch)!;
-    await assert.rejects(declined.generate({ photo: JPG, prompt: 'x' }), LookImageDeclined);
-    const busy = createLookImager({ apiKey: 'k', model: 'm' }, ok({ error: {} }, 429) as unknown as typeof fetch)!;
-    await assert.rejects(busy.generate({ photo: JPG, prompt: 'x' }), (e) => e instanceof LookImageFailed && e.status === 429);
+  it('фильтр безопасности — отказ; 429 и нехватка денег — сбой сервиса', async () => {
+    const blocked = createLookImager(
+      { apiKey: 'k', model: 'gpt-image-2', quality: 'medium' },
+      json({ error: { message: 'Your request was rejected by the safety system.', type: 'image_generation_user_error', code: 'moderation_blocked' } }, 400),
+    )!;
+    await assert.rejects(blocked.generate({ photo: JPG, prompt: 'x', user: 'u' }), LookImageDeclined);
+    const busy = createLookImager({ apiKey: 'k', model: 'gpt-image-2', quality: 'medium' }, json({ error: { message: 'slow down', code: 'rate_limit_exceeded' } }, 429))!;
+    await assert.rejects(busy.generate({ photo: JPG, prompt: 'x', user: 'u' }), (e) => e instanceof LookImageFailed && /перегружен/.test(e.message));
+    const broke = createLookImager({ apiKey: 'k', model: 'gpt-image-2', quality: 'medium' }, json({ error: { message: 'quota', code: 'insufficient_quota' } }, 429))!;
+    await assert.rejects(broke.generate({ photo: JPG, prompt: 'x', user: 'u' }), (e) => e instanceof LookImageFailed && /закончились деньги/.test(e.message));
   });
 });

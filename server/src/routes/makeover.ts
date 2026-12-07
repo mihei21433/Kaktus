@@ -95,7 +95,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
 
   /* ---------- Примерка образа (этап 3) ---------- */
 
-  /** Согласие на передачу фото Make Over в сервис генерации изображений (Google, США). */
+  /** Согласие на передачу фото Make Over в сервис генерации изображений (OpenAI, США). */
   app.post('/me/makeover/looks-consent', async (req) => {
     const { membership } = await requireMember(db, req.userId);
     await db.query(
@@ -122,7 +122,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
 
   /**
    * Примерить образ: самое свежее фото (анфас — для причёски и лица, полный рост — для стиля) уходит
-   * в сервис генерации вместе с выбранным вариантом. Свободного текста нет: только варианты из списка
+   * в сервис генерации (OpenAI) вместе с выбранным вариантом. Свободного текста нет: только варианты из списка
    * (готовые и подсказки ИИ-разбора). Картинка готовится в фоне — 202, затем опрос GET /me/makeover.
    */
   app.post('/me/makeover/looks', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
@@ -174,7 +174,7 @@ export async function makeoverRoutes(app: FastifyInstance, { db, files, auth, lo
     const log = req.log;
     const task = (async () => {
       try {
-        const img = await imager.generate({ photo, prompt });
+        const img = await imager.generate({ photo, prompt, user: membership.id });
         const rel = await files.saveMakeover(membership.id, 'jpg', img);
         const [saved] = await db.query(`update makeover_looks set status = 'done', file_path = $2 where id = $1 returning id`, [job.id, rel]);
         // согласие отозвали, пока картинка готовилась, — файл не нужен

@@ -59,7 +59,7 @@ export function loadConfig(overrides: Partial<Record<string, string>> = {}) {
     push: { enabled: (get('PUSH_ENABLED') ?? 'false') === 'true' },
     /** ИИ-разбор Make Over (Anthropic): без ключа кнопка «Разобрать» отвечает «не настроено» */
     anthropic: { apiKey: get('ANTHROPIC_API_KEY') ?? '', model: get('MAKEOVER_AI_MODEL') ?? 'claude-opus-5-5' },
-    gemini: { apiKey: get('GEMINI_API_KEY') ?? '', model: get('MAKEOVER_IMAGE_MODEL') ?? 'gemini-2.5-flash-image' },
+    openai: { apiKey: get('OPENAI_API_KEY') ?? '', model: get('MAKEOVER_IMAGE_MODEL') ?? 'gpt-image-2', quality: get('MAKEOVER_IMAGE_QUALITY') ?? 'medium' },
   };
 }
 
