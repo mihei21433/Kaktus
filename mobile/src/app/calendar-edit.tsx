@@ -11,17 +11,17 @@ import { colors } from '@/theme';
 import { Button, Caption, Field, Header, Screen, Small, Toggle } from '@/ui';
 
 export default function CalendarEditScreen() {
-  const { streamId, id } = useLocalSearchParams<{ streamId: string; id?: string }>();
+  const { streamId, id, date } = useLocalSearchParams<{ streamId: string; id?: string; date?: string }>();
   const event = id ? cachedEvent(streamId, id) : undefined;
-  return <Editor key={event?.id ?? 'new'} streamId={streamId} event={event} />;
+  return <Editor key={event?.id ?? 'new'} streamId={streamId} event={event} date={date} />;
 }
 
-function Editor({ streamId, event }: { streamId: string; event?: CalendarEvent }) {
+function Editor({ streamId, event, date }: { streamId: string; event?: CalendarEvent; date?: string }) {
   const [kind, setKind] = useState<EventKind>(event?.kind ?? 'startup');
   const [title, setTitle] = useState(event?.title ?? KINDS.startup.label);
-  const [start, setStart] = useState(event?.startDate ?? todayKey());
+  const [start, setStart] = useState(event?.startDate ?? date ?? todayKey());
   const [multi, setMulti] = useState(!!event && event.endDate !== event.startDate);
-  const [end, setEnd] = useState(event?.endDate ?? todayKey());
+  const [end, setEnd] = useState(event?.endDate ?? date ?? todayKey());
   const [time, setTime] = useState(event?.time ?? (event ? '' : '06:00'));
   const [description, setDescription] = useState(event?.description ?? '');
   const [busy, setBusy] = useState(false);

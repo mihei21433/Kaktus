@@ -102,6 +102,21 @@ export const calendarApi = {
     await remember(c, streamId);
     return c;
   },
+  /** Образец программы: сколько событий и до какого дня, если I Weekend начнётся в start. */
+  program(streamId: string, start: string) {
+    return api<{ count: number; startDate: string; endDate: string; weekday: number; sample: string[] }>('GET', `${path(streamId)}/program?start=${start}`);
+  },
+  async insertProgram(streamId: string, startDate: string, mode: 'add' | 'replace') {
+    const c = await api<Calendar>('POST', `${path(streamId)}/program`, { startDate, mode });
+    await remember(c, streamId);
+    return c;
+  },
+  /** Вернуть календарь к прежнему виду (отмена вставки программы). */
+  async restore(streamId: string, events: CalendarEvent[]) {
+    const c = await api<Calendar>('PUT', path(streamId), { events: events.map(({ id: _id, ...e }) => e) });
+    await remember(c, streamId);
+    return c;
+  },
   async remove(streamId: string, id: string) {
     const c = await api<Calendar>('DELETE', `/v1/mod/calendar/${id}`);
     await remember(c, streamId);

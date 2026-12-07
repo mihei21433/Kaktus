@@ -7,11 +7,11 @@ import { router } from 'expo-router';
 import { ComponentRef, useEffect, useRef, useState } from 'react';
 import { Animated, GestureResponderEvent, LayoutChangeEvent, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-import { CalendarEvent, calendarApi, KINDS, useCalendar } from '@/data/calendar';
+import { Calendar, CalendarEvent, calendarApi, KINDS, useCalendar } from '@/data/calendar';
 import { ApiError } from '@/data/api';
-import { addDays, diffDays, parseKey, todayKey } from '@/lib/date';
+import { addDays, diffDays, formatDayMonth, parseKey, plural, todayKey } from '@/lib/date';
 import { colors, font } from '@/theme';
-import { Button, ConfirmDialog, Header, Ionicons, Screen, Small } from '@/ui';
+import { ActionSheet, Button, Caption, ConfirmDialog, Header, Ionicons, Screen, Small } from '@/ui';
 
 import { VpLogo } from './vp-folder';
 
@@ -41,11 +41,11 @@ export function eventWhen(e: Pick<CalendarEvent, 'startDate' | 'endDate'>): stri
 
 type Segment = { event: CalendarEvent; col: number; span: number };
 
-/** Недели календаря: от первой недели с событиями (или текущей) до последней (или +5 недель от текущей). */
+/** Недели календаря: от первой недели с событиями (или текущей) до последней (или +12 недель от текущей). */
 function buildWeeks(events: CalendarEvent[], today: string) {
   const now = weekStart(today);
   let first = now;
-  let last = addDays(now, 7 * 5);
+  let last = addDays(now, 7 * 12);
   for (const e of events) {
     if (e.startDate < first) first = weekStart(e.startDate);
     if (e.endDate > last) last = weekStart(e.endDate);
@@ -171,6 +171,8 @@ export function CalendarScreen({ streamId, onBack }: { streamId?: string; onBack
   const [scrolled, setScrolled] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [dayMenu, setDayMenu] = useState<string | null>(null);
+  const [programDay, setProgramDay] = useState<string | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const areaView = useRef<ComponentRef<typeof View>>(null);
   // всё, что нужно жестам между кадрами, — в ref: читается только в обработчиках
@@ -413,10 +415,10 @@ export function CalendarScreen({ streamId, onBack }: { streamId?: string; onBack
             showsVerticalScrollIndicator={false}>
             {data.events.length === 0 ? (
               <Small style={{ textAlign: 'center', paddingVertical: 10 }}>
-                {data.canEdit ? 'Событий пока нет — добавьте первое кнопкой «+».' : 'Тренер ещё не заполнил календарь потока.'}
+                {data.canEdit ? 'Событий пока нет. Нажмите на день, с которого начинается I Weekend, — «Вставить программу». Или добавьте событие кнопкой «+».' : 'Тренер ещё не заполнил календарь потока.'}
               </Small>
             ) : data.canEdit ? (
-              <Small style={{ textAlign: 'center', fontSize: 12, paddingTop: 2 }}>Чтобы перенести событие — зажмите его и перетащите на другой день</Small>
+              <Small style={{ textAlign: 'center', fontSize: 12, paddingTop: 2 }}>Нажмите на день — вставить программу или добавить событие. Зажмите событие — перетащить</Small>
             ) : null}
             {cell > 0 &&
               weeks.map((w) => (
@@ -429,12 +431,17 @@ export function CalendarScreen({ streamId, onBack }: { streamId?: string; onBack
                       const past = day < today;
                       const hit = inTarget(day);
                       return (
-                        <View key={day} style={{ width: cell, alignItems: 'center', borderRadius: 8, backgroundColor: hit ? colors.green : 'transparent' }}>
+                        <Pressable
+                          key={day}
+                          disabled={!canDrag}
+                          accessibilityLabel={canDrag ? `День ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}` : undefined}
+                          onPress={() => setDayMenu(day)}
+                          style={{ width: cell, alignItems: 'center', borderRadius: 8, backgroundColor: hit ? colors.green : 'transparent' }}>
                           <Text style={{ fontSize: 14, fontWeight: '700', color: hit ? colors.greenText : isToday ? colors.green : past ? colors.textMuted : colors.text }}>{d.getDate()}</Text>
                           <Text style={{ fontSize: 9, color: hit ? colors.greenText : isToday ? colors.green : colors.textMuted, fontWeight: isToday || hit ? '700' : '400' }}>
                             {isToday ? 'сегодня' : MONTHS_SHORT[d.getMonth()]}
                           </Text>
-                        </View>
+                        </Pressable>
                       );
                     })}
                   </View>
@@ -459,8 +466,10 @@ export function CalendarScreen({ streamId, onBack }: { streamId?: string; onBack
                       } else {
                         const day = addDays(w.start, c);
                         out.push(
-                          <View
+                          <Pressable
                             key={`e${c}`}
+                            disabled={!canDrag || li > 0}
+                            onPress={() => setDayMenu(day)}
                             style={{
                               width: cell,
                               height: li ? 0 : 52,
@@ -540,7 +549,121 @@ export function CalendarScreen({ streamId, onBack }: { streamId?: string; onBack
       ) : null}
 
       <EventSheet event={open} canEdit={!!data?.canEdit} streamId={editStream} onClose={() => setOpen(null)} />
+      <ActionSheet
+        visible={!!dayMenu}
+        title={dayMenu ? eventWhen({ startDate: dayMenu, endDate: dayMenu }) : undefined}
+        onClose={() => setDayMenu(null)}
+        items={[
+          { label: 'Вставить программу с этого дня', color: colors.green, onPress: () => setProgramDay(dayMenu) },
+          { label: 'Добавить событие на этот день', onPress: () => editStream && dayMenu && router.push({ pathname: '/calendar-edit', params: { streamId: editStream, date: dayMenu } }) },
+        ]}
+      />
+      {programDay && editStream && data ? (
+        <ProgramDialog
+          day={programDay}
+          streamId={editStream}
+          existing={data.events.length}
+          onClose={() => setProgramDay(null)}
+          onDone={(c) => {
+            const before = data.events;
+            setProgramDay(null);
+            apply(c);
+            showToast('Программа вставлена', () =>
+              calendarApi
+                .restore(editStream, before)
+                .then((c2) => {
+                  apply(c2);
+                  showToast('Вставка отменена');
+                })
+                .catch((err) => showToast(err instanceof ApiError ? err.message : 'Не удалось отменить — проверьте интернет')),
+            );
+          }}
+        />
+      ) : null}
     </Screen>
+  );
+}
+
+/** Вставить программу по образцу: выбранный день — первый день I Weekend. */
+function ProgramDialog({ day, streamId, existing, onClose, onDone }: { day: string; streamId: string; existing: number; onClose: () => void; onDone: (c: Calendar) => void }) {
+  const wd = (parseKey(day).getDay() + 6) % 7; // 0 — понедельник, 4 — пятница
+  const friday = addDays(day, (4 - wd + 7) % 7);
+  const [start, setStart] = useState<string | null>(wd === 4 ? day : null);
+  const [mode, setMode] = useState<'add' | 'replace' | null>(existing ? null : 'add');
+  const [info, setInfo] = useState<{ count: number; endDate: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!start) return;
+    let alive = true;
+    calendarApi
+      .program(streamId, start)
+      .then((r) => alive && setInfo(r))
+      .catch(() => alive && setInfo(null));
+    return () => {
+      alive = false;
+    };
+  }, [streamId, start]);
+
+  const go = async () => {
+    if (!start || !mode) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      onDone(await calendarApi.insertProgram(streamId, start, mode));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Не удалось вставить — проверьте интернет');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const option = (label: string, on: boolean, onPress: () => void, note?: string) => (
+    <Pressable
+      key={label}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={{ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: on ? colors.green : colors.border, backgroundColor: on ? colors.greenDim : colors.cardAlt }}>
+      <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{label}</Text>
+      {note ? <Small style={{ fontSize: 12, marginTop: 2 }}>{note}</Small> : null}
+    </Pressable>
+  );
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: colors.overlay, justifyContent: 'center', padding: 16 }}>
+        <View style={{ backgroundColor: colors.card, borderRadius: 18, padding: 18, gap: 10 }}>
+          <Text style={font.title}>Вставить программу</Text>
+          <Small>Все мероприятия встанут по образцу графика VECTOR PRO. Выбранный день — первый день I Weekend.</Small>
+          {wd !== 4 ? (
+            <>
+              <Caption>В образце I Weekend начинается в пятницу</Caption>
+              {option(`Пятница, ${parseKey(friday).getDate()} ${MONTHS_GEN[parseKey(friday).getMonth()]}`, start === friday, () => setStart(friday), 'дни недели — как в образце')}
+              {option(`Оставить: ${eventWhen({ startDate: day, endDate: day }).toLowerCase()}`, start === day, () => setStart(day), 'все мероприятия сдвинутся по дням недели')}
+            </>
+          ) : null}
+          {existing ? (
+            <>
+              <Caption>В календаре уже есть события: {existing}</Caption>
+              {option('Добавить к имеющимся', mode === 'add', () => setMode('add'))}
+              {option('Заменить все', mode === 'replace', () => setMode('replace'), 'нынешние события календаря удалятся')}
+            </>
+          ) : null}
+          {start && info ? (
+            <Small color={colors.text}>
+              Будет добавлено {info.count} {plural(info.count, ['событие', 'события', 'событий'])}: с {formatDayMonth(start)} по {formatDayMonth(info.endDate)}.
+            </Small>
+          ) : null}
+          {err ? <Small color={colors.red}>{err}</Small> : null}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+            <Button title="Отмена" variant="secondary" style={{ flex: 1 }} small onPress={onClose} />
+            <Button title={busy ? 'Вставляем…' : 'Вставить'} style={{ flex: 1 }} small disabled={!start || !mode || busy} onPress={go} />
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 

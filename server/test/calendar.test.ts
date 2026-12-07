@@ -136,4 +136,35 @@ describe('Календарь', () => {
     assert.equal(pushes.find((p) => p.userId === boris.userId)?.body, 'День бадди');
     assert.equal(await runCalendarReminders(db, push, new Date('2026-12-14T15:30:00Z')), 0, 'повтора нет');
   });
+
+  it('программа по образцу: вставить с выбранного дня, номера потока подставляются; заменить; вернуть', async () => {
+    const pre = await call('GET', `/v1/mod/streams/${s62}/calendar/program?start=2026-12-11`, trainer.accessToken);
+    assert.equal(pre.status, 200);
+    assert.equal(pre.body.count, 52);
+    assert.equal(pre.body.endDate, '2027-03-28');
+    assert.equal((await call('GET', `/v1/mod/streams/${s62}/calendar/program?start=2026-12-11`, mod.accessToken)).status, 403);
+    const before = ((await call('GET', '/v1/calendar', boris.accessToken)).body as unknown as Cal).events;
+    assert.equal(before.length, 1);
+
+    const add = await call('POST', `/v1/mod/streams/${s62}/calendar/program`, trainer.accessToken, { startDate: '2026-12-11', mode: 'add' });
+    assert.equal(add.status, 200, JSON.stringify(add.body));
+    const ev = (add.body as unknown as Cal).events;
+    assert.equal(ev.length, 53);
+    const t = (title: string) => ev.find((e) => e.title === title);
+    assert.deepEqual([t('I Weekend VP62')?.startDate, t('I Weekend VP62')?.endDate], ['2026-12-11', '2026-12-13']);
+    assert.ok(t('Проводы VP61 на III Weekend'), 'предыдущий поток');
+    assert.ok(t('Vector 63 · Part 1') && t('Vector 64 · Part 1'), 'следующие Vector');
+    assert.equal(t('III Weekend VP62')?.startDate, '2027-03-19');
+    assert.equal(ev.filter((e) => e.title === 'Встреча по стартапу')[0].startDate, '2026-12-14', 'стартап — в понедельник');
+
+    const rep = await call('POST', `/v1/mod/streams/${s62}/calendar/program`, trainer.accessToken, { startDate: '2027-01-08', mode: 'replace' });
+    assert.equal(rep.status, 200);
+    assert.equal((rep.body as unknown as Cal).events.length, 52, 'старые события убраны');
+
+    const back = await call('PUT', `/v1/mod/streams/${s62}/calendar`, trainer.accessToken, { events: before.map(({ kind, title, startDate, endDate, time }) => ({ kind, title, startDate, endDate, time })) });
+    assert.equal(back.status, 200);
+    assert.deepEqual((back.body as unknown as Cal).events.map((e) => e.title), ['День бадди']);
+    assert.equal((await call('PUT', `/v1/mod/streams/${s62}/calendar`, anna.accessToken, { events: [] })).status, 403);
+    assert.equal((await call('POST', `/v1/mod/streams/${s62}/calendar/program`, anna.accessToken, { startDate: '2027-01-08', mode: 'add' })).status, 403);
+  });
 });
