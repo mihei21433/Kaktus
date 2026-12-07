@@ -11,3 +11,8 @@ export function addDays(key: string, n: number): string {
 }
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Сколько дней от b до a (обе даты — YYYY-MM-DD). */
+export function diffDaysKeys(a: string, b: string): number {
+  return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000);
+}

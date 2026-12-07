@@ -15,8 +15,9 @@ import { formatDayMonth, formatNumber, formatTime, plural } from '@/lib/date';
 import { ActionSheet, Button, Caption, Card, Chip, ConfirmDialog, Header, Ionicons, ProgressBar, Screen, Small, Stat, Tag, ui } from '@/ui';
 import { colors, font } from '@/theme';
 import { CodeDialog } from '@/components/code-box';
+import { MakeoverTab } from '@/components/makeover-mod';
 
-type Tab = 'overview' | 'tasks' | 'goals' | 'steps' | 'statements' | 'analyses';
+type Tab = 'overview' | 'tasks' | 'goals' | 'steps' | 'statements' | 'analyses' | 'makeover';
 const TABS: { value: Tab; label: string }[] = [
   { value: 'overview', label: 'Обзор' },
   { value: 'tasks', label: 'Задачи' },
@@ -24,15 +25,16 @@ const TABS: { value: Tab; label: string }[] = [
   { value: 'steps', label: 'Шаги' },
   { value: 'statements', label: 'Заявления' },
   { value: 'analyses', label: 'Анализы' },
+  { value: 'makeover', label: 'Make Over' },
 ];
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)} %`);
 
 export default function DossierScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const { showError } = useApp();
   const { data, error, loading, reload } = useQuery<Dossier>(`/v1/mod/members/${id}`);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === initialTab) ? (initialTab as Tab) : 'overview');
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [confirmCode, setConfirmCode] = useState(false);
   const [newCode, setNewCode] = useState<string | null>(null);
@@ -99,6 +101,7 @@ export default function DossierScreen() {
           {tab === 'steps' ? <StepsTab d={data} /> : null}
           {tab === 'statements' ? <StatementsTab d={data} /> : null}
           {tab === 'analyses' ? <AnalysesTab memberId={id} /> : null}
+          {tab === 'makeover' ? <MakeoverTab memberId={id} /> : null}
 
           <ActionSheet
             visible={menu}
