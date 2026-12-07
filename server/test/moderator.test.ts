@@ -114,7 +114,7 @@ describe('Кабинет модератора', () => {
     assert.equal(d.body.stats.statementsSent, 1);
     assert.equal(d.body.days.length, 6);
     assert.equal(d.body.days[1].statement.text, 'Настрой хороший');
-    assert.equal(d.body.goals.length, 4);
+    assert.equal(d.body.goals.length, 5);
   });
 
   it('задача от модератора: с комментарием, пушем, участник не удалит', async () => {

@@ -160,7 +160,7 @@ describe('Кактус API', () => {
     assert.equal(st.body.membership.status, 'approved');
     assert.deepEqual(
       st.body.goals.map((g: { title: string }) => g.title),
-      ['Здоровье', 'Отношения', 'Финансы', 'Личный бренд'],
+      ['Здоровье', 'Отношения', 'Финансы', 'Личный бренд', 'Вовлечение'],
     );
   });
 

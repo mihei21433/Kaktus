@@ -76,7 +76,7 @@ describe('Вход по кодам', () => {
     assert.equal(anna.membership, 'approved');
     const st = await call('GET', '/v1/me/state', anna.accessToken);
     assert.equal(st.body.membership.status, 'approved');
-    assert.equal(st.body.goals.length, 4);
+    assert.equal(st.body.goals.length, 5);
     assert.equal(st.body.profile.name, 'Анна');
     assert.ok(st.body.consent);
     assert.equal(st.body.account.phone, null);

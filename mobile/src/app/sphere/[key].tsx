@@ -27,7 +27,7 @@ export default function SphereScreen() {
   const { state } = useApp();
   if (!state.membership.stream) return <Redirect href="/" />;
   const s = sphereByKey(state, key ?? '');
-  if (!s || s.soon) return <Redirect href="/home" />;
+  if (!s) return <Redirect href="/home" />;
   return <SphereView s={s} />;
 }
 

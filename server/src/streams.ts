@@ -12,6 +12,7 @@ export const DEFAULT_GOALS: { title: string; color: string; hint: string }[] = [
   { title: 'Отношения', color: '#F0A63A', hint: 'Что именно должно измениться в отношениях' },
   { title: 'Финансы', color: '#3B9CFF', hint: 'Конкретная сумма или финансовая привычка' },
   { title: 'Личный бренд', color: '#A97BFF', hint: 'Охват, публикации, выступления' },
+  { title: 'Вовлечение', color: '#2EC4B6', hint: 'Кого вовлекаете: приглашения, встречи, участие в команде' },
 ];
 
 export const DEFAULT_MODULES = { statements: true, steps: true, analyses: true, goals: true, ai: false };

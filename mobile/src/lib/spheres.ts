@@ -19,15 +19,13 @@ export type Sphere = {
   dim: string;
   icon: keyof typeof Ionicons.glyphMap;
   goal?: Goal;
-  /** Раздел ещё не наполнен (Вовлечение) */
-  soon?: boolean;
 };
 
-const BASE: { kind: Exclude<SphereKind, 'custom'>; title: string; match: RegExp | null; color: string; dim: string; icon: Sphere['icon'] }[] = [
+const BASE: { kind: Exclude<SphereKind, 'custom'>; title: string; match: RegExp; color: string; dim: string; icon: Sphere['icon'] }[] = [
   { kind: 'relations', title: 'Отношения', match: /отношени/i, color: colors.red, dim: colors.redDim, icon: 'heart-outline' },
   { kind: 'finance', title: 'Финансы', match: /финанс|деньг|доход/i, color: colors.orange, dim: colors.orangeDim, icon: 'wallet-outline' },
   { kind: 'health', title: 'Здоровье', match: /здоров/i, color: colors.green, dim: colors.greenDim, icon: 'pulse-outline' },
-  { kind: 'engagement', title: 'Вовлечение', match: null, color: colors.textMuted, dim: colors.cardAlt, icon: 'people-outline' },
+  { kind: 'engagement', title: 'Вовлечение', match: /вовлеч/i, color: colors.teal, dim: colors.tealDim, icon: 'people-outline' },
   { kind: 'blog', title: 'Личный блог', match: /бренд|блог/i, color: colors.purple, dim: colors.purpleDim, icon: 'logo-instagram' },
 ];
 
@@ -38,12 +36,12 @@ export function spheres(state: AppState): { top: Sphere[]; bottom: Sphere[]; ext
   const used = new Set<string>();
   const all: Sphere[] = [];
   for (const b of BASE) {
-    const goal = b.match ? goals.find((g) => !used.has(g.id) && b.match!.test(g.title)) : undefined;
+    const goal = goals.find((g) => !used.has(g.id) && b.match.test(g.title));
     if (goal) used.add(goal.id);
     // без цели сфера остаётся, только если у неё есть свой раздел
-    const keep = goal || b.kind === 'engagement' || (b.kind === 'health' && (modules?.steps || modules?.analyses)) || (b.kind === 'blog' && modules?.blog);
+    const keep = goal || (b.kind === 'health' && (modules?.steps || modules?.analyses)) || (b.kind === 'blog' && modules?.blog);
     if (!keep) continue;
-    all.push({ key: b.kind, kind: b.kind, title: b.title, color: b.color, dim: b.dim, icon: b.icon, goal, soon: b.kind === 'engagement' });
+    all.push({ key: b.kind, kind: b.kind, title: b.title, color: b.color, dim: b.dim, icon: b.icon, goal });
   }
   const extra: Sphere[] = goals
     .filter((g) => !used.has(g.id))
@@ -67,7 +65,6 @@ export function sphereTasks(tasks: Task[], s: Sphere, date: string): Task[] {
 
 /** Процент в углу плитки: у «Здоровья» — индекс здоровья, у остальных — выполнение цели (по критериям). */
 export function sphereBadge(state: AppState, s: Sphere): { value: string; label: string } | null {
-  if (s.soon) return { value: '—', label: 'скоро' };
   if (s.kind === 'health') {
     const idx = state.analyses?.index;
     if (state.membership.stream?.modules.analyses) return { value: idx == null ? '—' : `${idx}%`, label: 'индекс' };

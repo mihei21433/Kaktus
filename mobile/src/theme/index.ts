@@ -19,6 +19,8 @@ export const colors = {
   redDim: '#3A1A1E',
   purple: '#A97BFF',
   purpleDim: '#2A2140',
+  teal: '#2EC4B6',
+  tealDim: '#123533',
   overlay: 'rgba(0,0,0,0.6)',
 } as const;
 

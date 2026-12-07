@@ -49,7 +49,7 @@ describe('Глобальные цели потока', () => {
   let code: string;
   let anna: { accessToken: string; userId: string };
 
-  it('по умолчанию четыре цели; участник видит их', async () => {
+  it('по умолчанию пять целей; участник видит их', async () => {
     owner = await login('+77095000000');
     await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [owner.userId]);
     const s = await call('POST', '/v1/mod/streams', owner.accessToken, { name: 'Весна', requireApproval: false });
@@ -59,11 +59,11 @@ describe('Глобальные цели потока', () => {
     await call('POST', '/v1/me/consent', anna.accessToken, { version: 'v1' });
     await call('POST', '/v1/me/join', anna.accessToken, { code });
     const g = await call('GET', `/v1/mod/streams/${streamId}/goals`, owner.accessToken);
-    assert.deepEqual(g.body.goals.map((x: J) => x.title), ['Здоровье', 'Отношения', 'Финансы', 'Личный бренд']);
+    assert.deepEqual(g.body.goals.map((x: J) => x.title), ['Здоровье', 'Отношения', 'Финансы', 'Личный бренд', 'Вовлечение']);
     assert.equal(g.body.total, 1);
     assert.equal(g.body.allowCustomGoals, true);
     const st = await call('GET', '/v1/me/state', anna.accessToken);
-    assert.equal(st.body.goals.length, 4);
+    assert.equal(st.body.goals.length, 5);
     assert.ok(st.body.goals.every((x: J) => !x.hidden && x.editable && !x.required));
   });
 
@@ -79,7 +79,7 @@ describe('Глобальные цели потока', () => {
     await call('PATCH', `/v1/mod/stream-goals/${brand.id}`, owner.accessToken, { enabled: false });
     const r = await call('POST', `/v1/mod/streams/${streamId}/goals`, owner.accessToken, { title: 'Карьера', color: '#A97BFF', hint: 'Должность или доход' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(r.body.goals.length, 5);
+    assert.equal(r.body.goals.length, 6);
     assert.equal(r.body.goals.find((x: J) => x.title === 'Личный бренд').filled, 1);
 
     const st = await call('GET', '/v1/me/state', anna.accessToken);
@@ -108,7 +108,7 @@ describe('Глобальные цели потока', () => {
     await call('POST', '/v1/me/consent', boris.accessToken, { version: 'v1' });
     await call('POST', '/v1/me/join', boris.accessToken, { code });
     const sb = await call('GET', '/v1/me/state', boris.accessToken);
-    assert.deepEqual(sb.body.goals.map((x: J) => x.title).sort(), ['Здоровье и энергия', 'Карьера', 'Отношения', 'Финансы'].sort());
+    assert.deepEqual(sb.body.goals.map((x: J) => x.title).sort(), ['Здоровье и энергия', 'Карьера', 'Отношения', 'Финансы', 'Вовлечение'].sort());
   });
 
   it('свои цели можно запретить; менять цели может только владелец', async () => {
