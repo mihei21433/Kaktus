@@ -1,7 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
-import { UpdateBanner } from '@/components/app-updates';
+import { UpdateOnResume } from '@/components/app-updates';
 import { ErrorBanner } from '@/components/error-banner';
 import { InstallHint } from '@/components/install-hint';
 import { LaunchScreen, useLaunchUpdate } from '@/components/launch-screen';
@@ -25,7 +25,7 @@ function Root() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
       <ErrorBanner />
       <OfflineBanner />
-      <UpdateBanner />
+      <UpdateOnResume />
       <NotificationRouter />
       <InstallHint />
     </>

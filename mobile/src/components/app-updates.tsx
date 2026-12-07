@@ -1,29 +1,53 @@
 /**
- * Обновления «по воздуху» (EAS Update): приложение само скачивает новую версию при запуске;
- * когда она готова — предлагаем перезапуститься. В Expo Go и браузере обновления выключены.
+ * Обновления «по воздуху» (EAS Update). При запуске их ставит экран с логотипом (launch-screen).
+ * Если новая версия скачалась, пока приложение было открыто или свёрнуто, — она ставится сама,
+ * когда человек возвращается в приложение из фона (никогда посреди работы). Кнопки «Перезапустить» нет.
+ * В Expo Go и браузере обновления выключены.
  */
 import * as Updates from 'expo-updates';
-import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import { formatDayMonth, formatTime, dateKey } from '@/lib/date';
 import { RowLink } from '@/ui';
-import { colors } from '@/theme';
 
 /** Обновления по воздуху есть только в установленном приложении (не в браузере и не в Expo Go). */
 const ENABLED = Updates.isEnabled && Platform.OS !== 'web';
 
-export function UpdateBanner() {
+/** Проверять обновление при возвращении в приложение не чаще, чем раз в 30 минут. */
+const RESUME_CHECK_MS = 30 * 60 * 1000;
+
+/** Ставит скачанное обновление при возвращении в приложение из фона; заодно в фоне подкачивает новое. */
+export function UpdateOnResume() {
   const { isUpdatePending } = Updates.useUpdates();
-  const insets = useSafeAreaInsets();
-  if (!ENABLED || !isUpdatePending) return null;
-  return (
-    <Pressable onPress={() => Updates.reloadAsync()} style={[styles.banner, { bottom: insets.bottom + 72 }]} accessibilityRole="button">
-      <Text style={styles.text}>Загружено обновление «Кактуса»</Text>
-      <Text style={styles.action}>Перезапустить</Text>
-    </Pressable>
-  );
+  const pending = useRef(isUpdatePending);
+  const lastCheck = useRef(0);
+  useEffect(() => {
+    pending.current = isUpdatePending;
+  }, [isUpdatePending]);
+
+  useEffect(() => {
+    if (!ENABLED) return;
+    lastCheck.current = Date.now();
+    let prev = AppState.currentState;
+    const sub = AppState.addEventListener('change', (next) => {
+      const resumed = prev === 'background' && next === 'active';
+      prev = next;
+      if (!resumed) return;
+      if (pending.current) {
+        Updates.reloadAsync().catch(() => {});
+        return;
+      }
+      if (Date.now() - lastCheck.current < RESUME_CHECK_MS) return;
+      lastCheck.current = Date.now();
+      // скачается в фоне и поставится при следующем возвращении
+      Updates.checkForUpdateAsync()
+        .then((r) => (r.isAvailable ? Updates.fetchUpdateAsync() : null))
+        .catch(() => {});
+    });
+    return () => sub.remove();
+  }, []);
+  return null;
 }
 
 /** Строка «Версия приложения» в профиле: дата текущей версии и ручная проверка обновлений. */
@@ -51,22 +75,3 @@ export function AppVersionRow() {
 
   return <RowLink title="Версия приложения" subtitle={status ?? version} value="проверить" onPress={check} />;
 }
-
-const styles = StyleSheet.create({
-  banner: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    backgroundColor: colors.greenDim,
-    borderColor: colors.green,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    zIndex: 90,
-  },
-  text: { color: colors.text, fontSize: 14, flex: 1 },
-  action: { color: colors.green, fontSize: 14, fontWeight: '700' },
-});

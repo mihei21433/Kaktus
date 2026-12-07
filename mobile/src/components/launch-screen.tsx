@@ -18,12 +18,18 @@ const withTimeout = <T,>(p: Promise<T>, ms: number) =>
 
 type Phase = 'checking' | 'downloading' | 'installing' | 'done';
 
-/** Проверка обновления при запуске. Возвращает true, когда можно открывать приложение. */
+/**
+ * Проверка обновления при запуске. Возвращает ready = true, когда можно открывать приложение.
+ * Если телефон уже сам проверяет или качает обновление (встроенная проверка при запуске),
+ * логотип ждёт её окончания и сразу перезапускает приложение с новой версией — без кнопки «Перезапустить».
+ */
 export function useLaunchUpdate(): { ready: boolean; phase: Phase } {
   const [phase, setPhase] = useState<Phase>(ENABLED ? 'checking' : 'done');
   const [minShown, setMinShown] = useState(false);
-  const { isUpdatePending } = Updates.useUpdates();
+  const [waitExpired, setWaitExpired] = useState(false);
+  const { isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
   const started = useRef(false);
+  const [opened, setOpened] = useState(!ENABLED);
 
   useEffect(() => {
     const t = setTimeout(() => setMinShown(true), MIN_SHOW_MS);
@@ -46,19 +52,32 @@ export function useLaunchUpdate(): { ready: boolean; phase: Phase } {
           }
         }
       } catch {
-        // нет связи или проверка уже идёт сама — откроем текущую версию, обновление подтянется в фоне
+        // проверка уже идёт сама (встроенная) или нет связи — ниже дождёмся встроенной
       }
       setPhase('done');
     })();
   }, []);
 
-  // Обновление скачалось само (автоматическая проверка при запуске), пока виден логотип, — сразу ставим его
-  const autoInstall = ENABLED && isUpdatePending && phase !== 'done';
+  // Своя проверка закончилась, а встроенная ещё качает — ждём её, но не дольше DOWNLOAD_TIMEOUT_MS
   useEffect(() => {
-    if (autoInstall) Updates.reloadAsync().catch(() => {});
+    if (phase !== 'done' || !ENABLED) return;
+    const t = setTimeout(() => setWaitExpired(true), DOWNLOAD_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [phase]);
+  const nativeBusy = ENABLED && (isChecking || isDownloading) && !waitExpired;
+
+  // Пока виден логотип, скачанное обновление ставим сразу
+  const autoInstall = ENABLED && isUpdatePending && !opened;
+  useEffect(() => {
+    // не удалось перезапуститься — открываем текущую версию, а не висим на логотипе
+    if (autoInstall) Updates.reloadAsync().catch(() => setOpened(true));
   }, [autoInstall]);
 
-  return { ready: phase === 'done' && minShown, phase: autoInstall ? 'installing' : phase };
+  const ready = opened || (phase === 'done' && minShown && !nativeBusy && !autoInstall);
+  // приложение открылось — дальше логотип не возвращается (обновление поставится при возвращении в приложение)
+  if (ready && !opened) setOpened(true);
+  const shown: Phase = autoInstall ? 'installing' : phase === 'done' && nativeBusy ? (isDownloading ? 'downloading' : 'checking') : phase;
+  return { ready, phase: shown };
 }
 
 const TEXT: Record<Phase, string> = {
