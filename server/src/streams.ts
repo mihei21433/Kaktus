@@ -105,6 +105,7 @@ export function streamView(s: StreamRow) {
     id: s.id,
     name: s.name,
     code: s.code,
+    timezone: s.timezone,
     moderator: s.moderator,
     // контакт владельца потока: только телефон, который он сам указал «для связи», и фото
     moderatorPhone: s.moderator_phone ?? null,

@@ -21,7 +21,7 @@ export type DayView = {
   steps: number | null;
   /** Откуда шаги: Samsung Health, Google Fit, скриншот, вручную */
   stepsSource: string | null;
-  statement: { text: string; sentAt: string; kind: string; durationSec: number | null } | null;
+  statement: { text: string; sentAt: string; kind: string; durationSec: number | null; feedback: StatementFeedback | null } | null;
 };
 
 export type MemberStats = {
@@ -64,8 +64,9 @@ export async function memberStats(
      where t.membership_id = any($1) and c.done and c.date >= $2`,
     [ids, from],
   );
-  const statements = await q.query<{ membership_id: string; date: string; text: string; sent_at: Date; kind: string; duration_sec: number | null }>(
-    'select membership_id, date::text as date, text, sent_at, kind, duration_sec from statements where membership_id = any($1) and date >= $2',
+  const statements = await q.query<{ membership_id: string; date: string; text: string; sent_at: Date; kind: string; duration_sec: number | null } & FeedbackRow>(
+    `select s.membership_id, s.date::text as date, s.text, s.sent_at, s.kind, s.duration_sec, ${FEEDBACK_COLS}
+     from statements s left join users ru on ru.id = s.reply_by where s.membership_id = any($1) and s.date >= $2`,
     [ids, from],
   );
   const steps = await q.query<{ membership_id: string; date: string; count: number; source: string; origin: string | null }>(
@@ -109,7 +110,7 @@ export async function memberStats(
         tasks: dayTasks,
         steps: mySteps.get(date) ?? null,
         stepsSource: mySource.get(date) ?? null,
-        statement: st ? { text: st.text, sentAt: st.sent_at.toISOString?.() ?? String(st.sent_at), kind: st.kind, durationSec: st.duration_sec } : null,
+        statement: st ? { text: st.text, sentAt: st.sent_at.toISOString?.() ?? String(st.sent_at), kind: st.kind, durationSec: st.duration_sec, feedback: feedbackView(st) } : null,
       });
     }
 
@@ -160,4 +161,21 @@ export async function memberStats(
     });
   }
   return result;
+}
+
+/* ---------- Обратная связь команды на заявление ---------- */
+
+/** Реакции, которые команда может поставить на заявление. */
+export const REACTIONS = ['👍', '🔥', '💪', '❤️', '👏'] as const;
+
+export type StatementFeedback = { reaction: string | null; reply: string | null; by: string | null; at: string | null };
+
+export type FeedbackRow = { reaction: string | null; reply: string | null; reply_by_name: string | null; replied_at: Date | null };
+
+/** Колонки для запроса из statements s с left join users ru on ru.id = s.reply_by. */
+export const FEEDBACK_COLS = "s.reaction, s.reply, nullif(btrim(ru.name), '') as reply_by_name, s.replied_at";
+
+export function feedbackView(r: FeedbackRow): StatementFeedback | null {
+  if (!r.reaction && !r.reply) return null;
+  return { reaction: r.reaction, reply: r.reply, by: r.reply_by_name, at: r.replied_at ? new Date(r.replied_at).toISOString() : null };
 }

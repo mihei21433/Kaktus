@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { BY_ID, CATALOG, type Override, type Overrides, type Range, type Sex, streamCatalog } from '../analyses/catalog.js';
 import { buildAnalyses, preloadAnalyses } from '../analyses/service.js';
-import { requireModerator, requireOwner, requireStreamAccess } from '../access.js';
+import { requireModerator, requireOwner, requireProgramEditor, requireStreamAccess } from '../access.js';
 import type { Deps } from '../context.js';
 import type { Queryable } from '../db/index.js';
 import { BLANK_TYPES } from '../files.js';
@@ -212,6 +212,11 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth, pu
     await requireStreamAccess(db, userId, streamId);
   }
 
+  async function requireProgramOf(userId: string, streamId: string) {
+    await requireModerator(db, userId);
+    await requireProgramEditor(db, userId, streamId);
+  }
+
   async function requireOwnerOf(userId: string, streamId: string) {
     await requireModerator(db, userId);
     await requireOwner(db, userId, streamId);
@@ -315,7 +320,7 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth, pu
   app.put('/mod/streams/:id/indicators/:ind', async (req) => {
     const p = parse(z.object({ id: zId, ind: z.string().max(40) }), req.params);
     const b = parse(z.object({ off: z.boolean().default(false), norm: zRange.optional(), female: zRange.optional(), male: zRange.optional() }), req.body);
-    await requireOwnerOf(req.userId, p.id);
+    await requireProgramOf(req.userId, p.id);
     const ind = BY_ID.get(p.ind);
     if (!ind) throw notFound('Такого показателя нет');
     if (ind.norm && (b.female || b.male)) throw badRequest('bad_norm', 'У этого показателя одна норма для всех');
@@ -334,7 +339,7 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth, pu
   /** Вернуть общую норму и включить показатель обратно. */
   app.delete('/mod/streams/:id/indicators/:ind', async (req) => {
     const p = parse(z.object({ id: zId, ind: z.string().max(40) }), req.params);
-    await requireOwnerOf(req.userId, p.id);
+    await requireProgramOf(req.userId, p.id);
     await db.query('update streams set indicator_norms = indicator_norms - $2 where id = $1', [p.id, p.ind]);
     return { ok: true };
   });

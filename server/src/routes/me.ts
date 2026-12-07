@@ -14,6 +14,7 @@ import { buildAnalyses, shortSummary } from '../analyses/service.js';
 import { currentMembership, loadStream } from '../membership.js';
 import { seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
 import { stepsSourceLabel } from '../steps-source.js';
+import { FEEDBACK_COLS, feedbackView, type FeedbackRow } from '../stats.js';
 
 const num = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
 
@@ -142,11 +143,12 @@ export async function buildState(q: Queryable, userId: string) {
     completions: byTask.get(t.id) ?? {},
   }));
 
-  for (const s of await q.query<{ date: string; text: string; kind: string; sent_at: Date; duration_sec: number | null }>(
-    'select date::text as date, text, kind, sent_at, duration_sec from statements where membership_id = $1',
+  for (const s of await q.query<{ date: string; text: string; kind: string; sent_at: Date; duration_sec: number | null } & FeedbackRow>(
+    `select s.date::text as date, s.text, s.kind, s.sent_at, s.duration_sec, ${FEEDBACK_COLS}
+     from statements s left join users ru on ru.id = s.reply_by where s.membership_id = $1`,
     [mid],
   )) {
-    state.statements[s.date] = { text: s.text, kind: s.kind, sentAt: s.sent_at, durationSec: s.duration_sec ?? undefined };
+    state.statements[s.date] = { text: s.text, kind: s.kind, sentAt: s.sent_at, durationSec: s.duration_sec ?? undefined, feedback: feedbackView(s) ?? undefined };
   }
   for (const s of await q.query<{ date: string; count: number; source: string; origin: string | null }>(
     'select date::text as date, count, source, origin from steps where membership_id = $1',
@@ -295,6 +297,30 @@ export async function meRoutes(app: FastifyInstance, { db, files, auth, push }: 
     else if (m?.status === 'rejected') await db.query('update memberships set dismissed_at = now() where id = $1', [m.id]);
     else throw conflict('nothing_to_cancel', 'Нет заявки, которую можно отозвать');
     return { ok: true };
+  });
+
+  /**
+   * Команда моего потока: владелец потока (с телефоном для связи, если он его указал) и координаторы,
+   * модераторы — имя, фото, роль. Телефоны остальных участникам не показываем.
+   */
+  app.get('/me/team', async (req) => {
+    const m = await currentMembership(db, req.userId);
+    if (!m || m.status !== 'approved') throw conflict('no_stream', 'Вы не состоите в потоке');
+    const rows = await db.query<{ id: string; name: string; avatar_path: string | null; phone: string | null; platform_role: string | null; team_role: string | null; is_owner: boolean }>(
+      `select u.id, u.name, u.avatar_path, case when u.id = s.owner_id then u.contact_phone end as phone, u.platform_role,
+              sm.role as team_role, u.id = s.owner_id as is_owner
+         from streams s
+         join users u on u.id = s.owner_id or u.id in (select user_id from stream_moderators where stream_id = s.id)
+         left join stream_moderators sm on sm.stream_id = s.id and sm.user_id = u.id
+        where s.id = $1
+        order by (u.id = s.owner_id) desc, (sm.role = 'coordinator') desc, u.name`,
+      [m.stream_id],
+    );
+    const label = (r: (typeof rows)[number]) =>
+      r.platform_role === 'owner' ? 'Владелец' : r.platform_role === 'trainer' ? 'Тренер' : r.team_role === 'coordinator' ? 'Координатор' : 'Модератор';
+    return {
+      members: rows.map((r) => ({ id: r.id, name: r.name || 'Команда', role: label(r), avatarUrl: avatarUrl(r.avatar_path), phone: r.phone, main: r.is_owner })),
+    };
   });
 
   app.post('/me/leave', async (req) => {

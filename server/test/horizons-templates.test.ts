@@ -125,12 +125,15 @@ describe('Сроки целей и шаблон', () => {
     assert.equal(kept.name, 'Спринт 21 день');
   });
 
-  it('модератор команды тоже меняет сроки и шаблон', async () => {
+  it('модератор видит сроки и сохраняет шаблон, но менять программу может координатор', async () => {
     const helper = await login('+77070000002');
     await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77070000002' });
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken)).status, 200);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken, { name: 'X', days: 2 })).status, 200);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken, { name: 'X', days: 2 })).status, 403);
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/template`, helper.accessToken)).status, 200);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/apply-template`, helper.accessToken)).status, 403);
+    await db.query(`update stream_moderators set role = 'coordinator' where stream_id = $1 and user_id = $2`, [streamId, helper.userId]);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken, { name: 'X', days: 2 })).status, 200);
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/apply-template`, helper.accessToken)).status, 200);
   });
 });

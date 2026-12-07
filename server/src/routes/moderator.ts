@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { canAssign, canManage, myRoleSql, platformRole, RANK, requireArchiver, requireModerator, requireOwner, requirePlatformStaff, requireStreamAccess, streamRole, type StreamRole, visibleStream } from '../access.js';
+import { canAssign, canManage, myRoleSql, platformRole, RANK, requireArchiver, requireModerator, requireOwner, requirePlatformStaff, requireProgramEditor, requireStreamAccess, streamRole, type StreamRole, visibleStream } from '../access.js';
 import type { Deps } from '../context.js';
 import type { Queryable } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
@@ -13,7 +13,7 @@ import QRCode from 'qrcode';
 
 import { attentionForStream, attentionList } from '../attention.js';
 import { streamRating } from '../rating.js';
-import { memberStats, MemberLabel } from '../stats.js';
+import { FEEDBACK_COLS, feedbackView, type FeedbackRow, memberStats, MemberLabel, REACTIONS } from '../stats.js';
 import { logAccess } from './analyses.js';
 import { createStream, seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
 import { avatarUrl } from '../people.js';
@@ -446,6 +446,38 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     return reply.header('Content-Type', f.type).header('Cache-Control', 'private, no-store').send(f.stream);
   });
 
+  /** Реакция и/или короткий ответ команды на заявление. Пустые значения убирают обратную связь. */
+  app.put('/mod/members/:id/statements/:date/feedback', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    await requireModerator(db, req.userId);
+    const p = parse(z.object({ id: zId, date: zDate }), req.params);
+    const b = parse(z.object({ reaction: z.enum(REACTIONS).nullable(), reply: zText(300).nullable() }), req.body);
+    const { m } = await memberAccess(req.userId, p.id);
+    const reply = b.reply?.trim() || null;
+    const [before] = await db.query<{ reaction: string | null; reply: string | null }>(
+      'select reaction, reply from statements where membership_id = $1 and date = $2',
+      [m.id, p.date],
+    );
+    if (!before) throw notFound('Заявления за этот день нет');
+    const empty = !b.reaction && !reply;
+    await db.query(
+      `update statements set reaction = $3, reply = $4, reply_by = $5, replied_at = $6 where membership_id = $1 and date = $2`,
+      [m.id, p.date, b.reaction, reply, empty ? null : req.userId, empty ? null : new Date()],
+    );
+    const changed = (b.reaction && b.reaction !== before.reaction) || (reply && reply !== before.reply);
+    if (changed && m.status === 'approved') {
+      // Текст ответа в пуш не кладём: заявление может касаться здоровья
+      await push.notifyUser(m.user_id, 'Команда ответила на заявление', reply ? 'Откройте приложение, чтобы прочитать' : `Реакция ${b.reaction}`, {
+        type: 'statement_feedback',
+        date: p.date,
+      });
+    }
+    const [row] = await db.query<FeedbackRow>(
+      `select ${FEEDBACK_COLS} from statements s left join users ru on ru.id = s.reply_by where s.membership_id = $1 and s.date = $2`,
+      [m.id, p.date],
+    );
+    return { feedback: feedbackView(row) };
+  });
+
   app.post('/mod/members/:id/tasks', async (req) => {
     await requireModerator(db, req.userId);
     const { id } = parse(z.object({ id: zId }), req.params);
@@ -519,6 +551,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       req.body,
     );
     const myRole = await requireOwner(db, req.userId, id);
+    if (b.modules || b.stepsThreshold !== undefined || b.targetIndex !== undefined || b.allowCustomGoals !== undefined) await requireProgramEditor(db, req.userId, id);
     await db.query(
       `update streams set
          name = coalesce($2, name),
@@ -579,7 +612,7 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       }),
       req.body,
     );
-    await requireOwner(db, req.userId, id);
+    await requireProgramEditor(db, req.userId, id);
     if (b.norms.some((n) => /^шаг/i.test(n.name.trim()))) throw badRequest('steps_norm', 'Шаги уже есть в нормативах первой строкой — это порог шагов в день');
     // У старых нормативов сохраняем id — к нему привязаны уже внесённые результаты
     const seen = new Set<string>();

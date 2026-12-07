@@ -5,7 +5,7 @@ import { Text } from 'react-native';
 
 import { api, ApiError } from '@/data/api';
 import { useApp } from '@/data/store';
-import { Button, Card, ConfirmDialog, Field, Small } from '@/ui';
+import { Button, Caption, Card, ConfirmDialog, Field, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
 export function StreamLifecycleCard({ streamId, name, archived, onChanged }: { streamId: string; name: string; archived: boolean; onChanged: () => void }) {
@@ -31,6 +31,8 @@ export function StreamLifecycleCard({ streamId, name, archived, onChanged }: { s
   const matches = typed.trim().toLowerCase() === name.trim().toLowerCase();
 
   return (
+    <>
+    <Caption>Поток</Caption>
     <Card style={{ gap: 10 }}>
       {archived ? (
         <>
@@ -96,5 +98,6 @@ export function StreamLifecycleCard({ streamId, name, archived, onChanged }: { s
         }}
       />
     </Card>
+    </>
   );
 }

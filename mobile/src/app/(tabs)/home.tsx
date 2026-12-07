@@ -6,7 +6,7 @@ import { HintCards } from '@/components/hints';
 import { Avatar } from '@/components/mod-ui';
 import { SphereTile } from '@/components/sphere-tile';
 import { tasksForDate, useApp } from '@/data/store';
-import { diffDays, formatDayMonth, formatTime, parseKey, todayKey } from '@/lib/date';
+import { diffDays, formatDayMonth, formatTime, parseKey, todayInZone, todayKey } from '@/lib/date';
 import { Sphere, spheres } from '@/lib/spheres';
 import { Caption, Card, Ionicons, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
@@ -24,7 +24,8 @@ export default function HomeScreen() {
   const { state } = useApp();
   const today = todayKey();
   const stream = state.membership.stream!;
-  const day = Math.min(stream.durationDays, Math.max(1, diffDays(today, stream.startDate) + 1));
+  // день программы — по часовому поясу потока, как в кабинете команды
+  const day = Math.min(stream.durationDays, Math.max(1, diffDays(todayInZone(stream.timezone), stream.startDate) + 1));
   const firstName = (state.profile.name || '').trim().split(/\s+/)[0];
   const statement = state.statements[today];
   const tasks = tasksForDate(state.tasks, today);
@@ -82,10 +83,19 @@ export default function HomeScreen() {
           <View style={{ flex: 1 }}>
             <Text style={[font.title, { fontSize: 15 }]}>Утреннее заявление</Text>
             <Small style={{ fontSize: 12 }}>
-              {statement ? `Отправлено в ${formatTime(statement.sentAt)} · ${statement.kind === 'voice' ? 'голос' : 'текст'}` : 'Ещё не отправлено сегодня'}
+              {statement
+                ? `Отправлено в ${formatTime(statement.sentAt)} · ${statement.kind === 'voice' ? 'голос' : 'текст'}${statement.feedback ? ' · ответ команды' : ''}`
+                : 'Ещё не отправлено сегодня'}
             </Small>
           </View>
           {!statement ? <Text style={{ color: colors.green, fontWeight: '700', fontSize: 13 }}>Записать</Text> : null}
+          {statement?.feedback ? (
+            statement.feedback.reaction ? (
+              <Text style={{ fontSize: 22 }}>{statement.feedback.reaction}</Text>
+            ) : (
+              <Ionicons name="chatbubble-ellipses" size={20} color={colors.blue} />
+            )
+          ) : null}
         </Card>
       ) : null}
 

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Linking, ScrollView, Text, View } from 'react-native';
 
 import { Avatar, LabelTag, LoadState } from '@/components/mod-ui';
+import { FeedbackEditor } from '@/components/statement-feedback';
 import { VoicePlayer } from '@/components/voice-player';
 import { DISCLAIMER, IndexCard, IndicatorRow, SummaryTiles } from '@/components/analyses-ui';
 import { type Analyses, errorText, latestWithValues, openBlank } from '@/data/analyses';
@@ -84,7 +85,7 @@ export default function DossierScreen() {
                 <LabelTag label={data.stats.label} blocked={data.member.blocked} />
               </View>
               <Small style={{ fontSize: 12 }}>
-                {data.stats.dayInStream === 1 ? 'первый день в потоке' : `${data.stats.dayInStream}-й день в потоке`}
+                {data.stats.dayInStream === 1 ? 'вступил(а) сегодня' : `в потоке ${data.stats.dayInStream} ${plural(data.stats.dayInStream, ['день', 'дня', 'дней'])}`}
                 {data.member.contact ? ` · ${data.member.contact}` : ''}
               </Small>
             </View>
@@ -416,6 +417,7 @@ function StatementsTab({ d }: { d: Dossier }) {
           ) : (
             <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{x.statement!.text}</Text>
           )}
+          <FeedbackEditor memberId={d.member.id} date={x.date} value={x.statement!.feedback ?? null} />
         </Card>
       ))}
     </>

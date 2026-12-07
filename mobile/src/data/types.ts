@@ -24,6 +24,8 @@ export type Stream = {
   code: string;
   moderator: string;
   /** Телефон владельца потока «для связи» и фото — если он их указал */
+  /** Часовой пояс потока (день программы считается по нему) */
+  timezone?: string;
   moderatorPhone?: string | null;
   moderatorAvatarUrl?: string | null;
   startDate: string;
@@ -117,7 +119,11 @@ export type Task = {
   completions: Record<string, boolean>;
 };
 
+/** Ответ команды на заявление: реакция и/или короткий текст. */
+export type StatementFeedback = { reaction: string | null; reply: string | null; by: string | null; at: string | null };
+
 export type Statement = {
+  feedback?: StatementFeedback;
   text: string;
   sentAt: string;
   kind: 'text' | 'voice';

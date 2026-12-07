@@ -98,9 +98,13 @@ describe('Команда и роли', () => {
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/members`, helper.accessToken)).body.length, 1);
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}`, helper.accessToken)).body.myRole, 'moderator');
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/broadcasts`, helper.accessToken, { text: 'Привет' })).status, 200);
-    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { stepsThreshold: 7000 })).status, 200);
-    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken, { off: true })).status, 200);
-    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken)).status, 200);
+    // напоминания и правила — да, программа потока — нет
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { reminders: { morning: '08:30' } })).status, 200);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { stepsThreshold: 7000 })).status, 403);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { modules: { blog: true } })).status, 403);
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken, { off: true })).status, 403);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken)).status, 403);
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, helper.accessToken, { norms: [] })).status, 403);
     assert.equal((await call('POST', '/v1/mod/streams', helper.accessToken, { name: 'Свой' })).status, 403);
     assert.equal((await call('GET', '/v1/mod/trainers', helper.accessToken)).status, 403);
     // модератор назначает модераторов, но не координаторов

@@ -9,7 +9,7 @@ import { TeamCard } from '@/components/stream-team';
 import { StreamLifecycleCard } from '@/components/stream-lifecycle';
 import { TemplateCard } from '@/components/stream-template';
 import { api, ApiError } from '@/data/api';
-import { ROLE_LABEL, StreamRole, useQuery } from '@/data/mod';
+import { canEditProgram, ROLE_LABEL, StreamRole, useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
 import { Stream, streamHorizons } from '@/data/types';
 import { Button, Caption, Card, Chip, ConfirmDialog, Header, RowLink, Screen, Small, Toggle, ui } from '@/ui';
@@ -36,6 +36,7 @@ export default function StreamSettingsScreen() {
   const [newCode, setNewCode] = useState(false);
   const [copied, setCopied] = useState(false);
   const [times, setTimes] = useState<{ morning?: string; evening?: string }>({});
+  const program = !!data && canEditProgram(data.myRole);
 
   const patch = async (body: object) => {
     try {
@@ -52,6 +53,7 @@ export default function StreamSettingsScreen() {
       {data ? (
         <>
           <Text style={font.h2}>{data.name}</Text>
+
 
           <Caption>Вступление</Caption>
           <Card style={{ gap: 10 }}>
@@ -97,6 +99,8 @@ export default function StreamSettingsScreen() {
           <Card style={{ paddingVertical: 10 }}>
             <Small style={{ fontSize: 12 }}>Ваша роль в потоке: {ROLE_LABEL[data.myRole] ?? data.myRole}</Small>
           </Card>
+              {program ? (
+                <>
               <Caption>Программа</Caption>
               <Card>
                 <Small style={{ fontSize: 13 }} color={colors.text}>
@@ -137,8 +141,17 @@ export default function StreamSettingsScreen() {
           <Card borderColor="#5A4520" background={colors.orangeDim}>
             <Small color={colors.text}>Выключенный модуль исчезает у участников. Данные сохраняются.</Small>
           </Card>
+                </>
+              ) : (
+                <Card style={{ gap: 4 }}>
+                  <Text style={{ color: colors.text, fontSize: 15 }}>Программа потока</Text>
+                  <Small style={{ fontSize: 12 }}>
+                    Срок {data.durationDays} {plural(data.durationDays, ['день', 'дня', 'дней'])}. Сроки целей, глобальные цели, модули, нормативы и нормы анализов настраивают тренер и координатор.
+                  </Small>
+                </Card>
+              )}
 
-              {data.modules.steps ? (
+              {program && data.modules.steps ? (
                 <>
                   <Caption>Физнормативы</Caption>
                   <FitnessNormsCard streamId={id} norms={data.norms} stepsThreshold={data.stepsThreshold} onSaved={reload} />
@@ -148,7 +161,8 @@ export default function StreamSettingsScreen() {
               {data.modules.analyses ? (
                 <>
                   <Caption>Анализы</Caption>
-          <MeasurementsCard streamId={id} targetIndex={data.targetIndex} onTarget={(v) => patch({ targetIndex: v })} />
+          <MeasurementsCard streamId={id} targetIndex={data.targetIndex} onTarget={program ? (v) => patch({ targetIndex: v }) : undefined} />
+          {program ? (
           <Card style={{ paddingVertical: 0 }}>
             <RowLink
               title="Нормы анализов"
@@ -156,6 +170,7 @@ export default function StreamSettingsScreen() {
               onPress={() => router.push({ pathname: '/mod/indicators/[id]', params: { id } })}
             />
           </Card>
+          ) : null}
                 </>
               ) : null}
 
@@ -173,10 +188,13 @@ export default function StreamSettingsScreen() {
               <Caption>Команда потока</Caption>
               <TeamCard streamId={id} />
 
-              <Caption>Шаблон</Caption>
-              <TemplateCard streamId={id} streamName={data.name} onApplied={reload} />
+              {program ? (
+                <>
+                  <Caption>Шаблон</Caption>
+                  <TemplateCard streamId={id} streamName={data.name} onApplied={reload} />
+                </>
+              ) : null}
 
-              <Caption>Поток</Caption>
               <StreamLifecycleCard streamId={id} name={data.name} archived={!!data.archived} onChanged={reload} />
 
           <ConfirmDialog
@@ -291,7 +309,7 @@ function RemindersCard({
 type MeasurementRow = { id: string; name: string; opensOn: string; deadline: string; closedAt: string | null; submitted: number };
 
 /** Замеры: модератор открывает период сдачи анализов со сроком и закрывает его. */
-function MeasurementsCard({ streamId, targetIndex, onTarget }: { streamId: string; targetIndex: number; onTarget: (v: number) => Promise<void> }) {
+function MeasurementsCard({ streamId, targetIndex, onTarget }: { streamId: string; targetIndex: number; onTarget?: (v: number) => Promise<void> }) {
   const { showError } = useApp();
   const list = useQuery<MeasurementRow[]>(`/v1/mod/streams/${streamId}/measurements`);
   const [name, setName] = useState('');
@@ -340,6 +358,7 @@ function MeasurementsCard({ streamId, targetIndex, onTarget }: { streamId: strin
         </View>
         <Button title="Открыть замер" variant="blue" small disabled={!name.trim()} onPress={create} />
       </View>
+      {onTarget ? (
       <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 }}>
         <Text style={{ color: colors.text, fontSize: 15 }}>Целевой индекс здоровья, %</Text>
         <View style={ui.row}>
@@ -361,6 +380,7 @@ function MeasurementsCard({ streamId, targetIndex, onTarget }: { streamId: strin
           />
         </View>
       </View>
+      ) : null}
       <ConfirmDialog
         visible={!!closing}
         title={`Закрыть замер «${closing?.name ?? ''}»?`}

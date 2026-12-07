@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { requireModerator, requireOwner, requireStreamAccess } from '../access.js';
+import { requireModerator, requireProgramEditor, requireStreamAccess } from '../access.js';
 import type { Deps } from '../context.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse, zId, zText } from '../lib/validate.js';
@@ -42,7 +42,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
     await requireModerator(db, req.userId);
     const { id } = parse(z.object({ id: zId }), req.params);
     const b = parse(z.object({ name: zText(30).min(1), days: z.number().int().min(1).max(365), enabled: z.boolean().default(true) }), req.body);
-    await requireOwner(db, req.userId, id);
+    await requireProgramEditor(db, req.userId, id);
     const list = await horizonsOf(id);
     if (list.filter((h) => !h.base).length >= MAX_CUSTOM) throw badRequest('too_many', `Своих сроков может быть не больше ${MAX_CUSTOM}`);
     const name = b.name.trim();
@@ -57,7 +57,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
     await requireModerator(db, req.userId);
     const p = parse(z.object({ id: zId, hid: z.string().min(1).max(40) }), req.params);
     const b = parse(z.object({ name: zText(30).min(1).optional(), days: z.number().int().min(1).max(365).optional(), enabled: z.boolean().optional() }), req.body);
-    await requireOwner(db, req.userId, p.id);
+    await requireProgramEditor(db, req.userId, p.id);
     const list = await horizonsOf(p.id);
     const h = list.find((x) => x.id === p.hid);
     if (!h) throw notFound('Срок не найден');
@@ -71,7 +71,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
   app.delete('/mod/streams/:id/horizons/:hid', async (req) => {
     await requireModerator(db, req.userId);
     const p = parse(z.object({ id: zId, hid: z.string().min(1).max(40) }), req.params);
-    await requireOwner(db, req.userId, p.id);
+    await requireProgramEditor(db, req.userId, p.id);
     const all = await view(p.id);
     const h = all.find((x) => x.id === p.hid);
     if (!h) throw notFound('Срок не найден');
@@ -106,7 +106,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
   app.post('/mod/streams/:id/apply-template', async (req) => {
     await requireModerator(db, req.userId);
     const { id } = parse(z.object({ id: zId }), req.params);
-    await requireOwner(db, req.userId, id);
+    await requireProgramEditor(db, req.userId, id);
     const t = await templateOf(db, req.userId);
     if (!t) throw notFound('Шаблона ещё нет — сначала сохраните его в потоке-образце');
     await db.tx((q) => applySettings(q, id, t.settings));
@@ -150,7 +150,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
       z.object({ title: zText(40).min(1), color: zColor, hint: zText(200).default(''), required: z.boolean().default(false), editable: z.boolean().default(true) }),
       req.body,
     );
-    await requireOwner(db, req.userId, id);
+    await requireProgramEditor(db, req.userId, id);
     const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from stream_goals where stream_id = $1', [id]);
     if (n >= 12) throw badRequest('too_many', 'Глобальных целей может быть не больше 12');
     const [g] = await db.query<{ id: string }>(
@@ -178,7 +178,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
       req.body,
     );
     const streamId = await goalStream(gid);
-    await requireOwner(db, req.userId, streamId);
+    await requireProgramEditor(db, req.userId, streamId);
     await db.query(
       `update stream_goals set title = coalesce($2, title), color = coalesce($3, color), hint = coalesce($4, hint),
          enabled = coalesce($5, enabled), required = coalesce($6, required), editable = coalesce($7, editable)

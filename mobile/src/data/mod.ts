@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 
 import { api, API_URL, ApiError } from './api';
-import { Stream, StreamHorizon } from './types';
+import { StatementFeedback, Stream, StreamHorizon } from './types';
 
 export type MemberLabel = 'new' | 'on_plan' | 'behind' | 'no_reports';
 
@@ -17,6 +17,8 @@ const RANK: Record<StreamRole, number> = { owner: 4, trainer: 3, coordinator: 2,
 /** Убрать из команды и выдать новый код можно только тому, кто ниже по роли. */
 export const canManage = (me: StreamRole, other: StreamRole) => RANK[me] > RANK[other];
 /** Координаторов назначают владелец и тренеры; модераторов — все. */
+/** Программу потока (сроки, цели, модули, нормативы, нормы анализов, шаблон) меняют координатор и выше. */
+export const canEditProgram = (me: StreamRole) => RANK[me] >= RANK.coordinator;
 export const canAssignCoordinator = (me: StreamRole) => RANK[me] >= RANK.trainer;
 
 export type Trainer = { userId: string; name: string; contact: string | null; avatarUrl?: string | null; streams: number };
@@ -61,7 +63,7 @@ export type DayView = {
   steps: number | null;
   /** Откуда шаги: Samsung Health, скриншот, вручную */
   stepsSource?: string | null;
-  statement: { text: string; sentAt: string; kind: 'text' | 'voice'; durationSec: number | null } | null;
+  statement: { text: string; sentAt: string; kind: 'text' | 'voice'; durationSec: number | null; feedback: StatementFeedback | null } | null;
 };
 
 export type Dossier = {

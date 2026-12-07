@@ -15,6 +15,18 @@ export function parseKey(key: string): Date {
 
 export const todayKey = () => dateKey();
 
+/** Сегодняшняя дата в часовом поясе потока (по умолчанию — Алматы), чтобы день программы совпадал у всех. */
+export function todayInZone(timeZone = 'Asia/Almaty'): string {
+  try {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const get = (t: string) => p.find((x) => x.type === t)?.value ?? '';
+    const key = `${get('year')}-${get('month')}-${get('day')}`;
+    return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : todayKey();
+  } catch {
+    return todayKey();
+  }
+}
+
 export function addDays(key: string, n: number): string {
   const d = parseKey(key);
   d.setDate(d.getDate() + n);
