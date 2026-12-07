@@ -42,11 +42,11 @@ const ALIASES: Record<string, AliasRule> = {
   cortisol: { aliases: ['кортизол', 'cortisol'], exclude: ['моч', 'слюн'] },
   prolactin: { aliases: ['пролактин', 'prolactin'] },
   estradiol: { aliases: ['эстрадиол', 'estradiol', 'э2', 'e2'] },
-  fsh: { aliases: ['фолликулостимулирующий гормон', 'фолликулостимулирующий', 'фсг', 'fsh'], exclude: ['/'] },
+  fsh: { aliases: ['фолликулостимулирующий гормон', 'фолликулостимулирующий', 'фсг', 'fsh'], exclude: ['лг/фсг', 'фсг/лг', 'лг / фсг', 'фсг / лг', 'lh/fsh'] },
   shbg: { aliases: ['глобулин, связывающий половые гормоны', 'глобулин связывающий половые гормоны', 'секс-стероид-связывающий глобулин', 'гспг', 'shbg'] },
-  lh: { aliases: ['лютеинизирующий гормон', 'лютеинизирующий', 'лг', 'lh'], exclude: ['/'] },
+  lh: { aliases: ['лютеинизирующий гормон', 'лютеинизирующий', 'лг', 'lh'], exclude: ['лг/фсг', 'фсг/лг', 'лг / фсг', 'фсг / лг', 'lh/fsh'] },
   dhea_s: { aliases: ['дегидроэпиандростерон-сульфат', 'дегидроэпиандростерон сульфат', 'дгэа-сульфат', 'дгэа-с', 'дэа-сульфат', 'дэа-so4', 'дэа-s', 'dhea-s', 'dhea-so4'] },
-  ige: { aliases: ['иммуноглобулин e общий', 'иммуноглобулин e', 'общий ige', 'ige общий', 'ige'], exclude: ['специфич'] },
+  ige: { aliases: ['иммуноглобулин e общий', 'иммуноглобулин e', 'общий ige', 'ige общий', 'ig e (total)', 'ig e общий', 'ige', 'ig e'], exclude: ['специфич'] },
   rf: { aliases: ['ревматоидный фактор', 'rf'] },
   anti_tg: { aliases: ['антитела к тиреоглобулину', 'ат к тиреоглобулину', 'ат-тг', 'ат к тг', 'anti-tg', 'атг'] },
   anti_tpo: { aliases: ['антитела к тиреопероксидазе', 'антитела к тпо', 'ат к тиреопероксидазе', 'ат-тпо', 'ат к тпо', 'anti-tpo'] },
@@ -89,6 +89,10 @@ const COMPILED: Compiled[] = Object.entries(ALIASES).flatMap(([id, r]) =>
 
 /** Нормализованная единица: «мкмоль/л», «µmol/L», «umol/l» → «мкмоль/л». */
 export function unitKey(raw: string): string | null {
+  // «МЕд/мл» (Инвитро) — международные единицы; «мМЕд/мл» — милли-. Различаются только регистром
+  const t = raw.trim().replace(/[.,;:)]+$/, '');
+  if (/^МЕд?\/мл$/.test(t)) return 'ме/мл';
+  if (/^МЕд?\/л$/.test(t)) return 'ед/л';
   const u = raw
     .toLowerCase()
     .replace(/[µμ]/g, 'мк')
@@ -113,7 +117,8 @@ export function unitKey(raw: string): string | null {
     [/^(кме|kiu|кед)\/(л|l)$/, 'ме/мл'],
     [/^(мме|miu|мед)\/(л|l)$/, 'мме/л'],
     [/^(мкме|uiu|мкед)\/(мл|ml)$/, 'мме/л'],
-    [/^(мме|miu|мед)\/(мл|ml)$/, 'ед/л'],
+    [/^(мме|ммед|miu|мед)\/(мл|ml)$/, 'ед/л'],
+    [/^(мкг|ug|мкg)\/(мл|ml)$/, 'мкг/мл'],
     [/^%$/, '%'],
   ];
   for (const [re, k] of map) if (re.test(u)) return k;
@@ -151,7 +156,7 @@ const CONVERT: Record<string, Record<string, number>> = {
 };
 
 /** Единицы, которые означают одно и то же. */
-const SAME: Record<string, string> = { 'мкг/л': 'нг/мл', 'нг/л': 'пг/мл', 'мкме/мл': 'мме/л', 'ме/л': 'ед/л' };
+const SAME: Record<string, string> = { 'мкг/мл': 'мг/л', 'мкг/л': 'нг/мл', 'нг/л': 'пг/мл', 'мкме/мл': 'мме/л', 'ме/л': 'ед/л' };
 const canon = (u: string) => SAME[u] ?? u;
 
 /* ---------- Разбор ---------- */
@@ -253,6 +258,8 @@ function matchLine(n: string): { c: Compiled; end: number } | null {
 function valueAfter(rest: string): { raw: string; comparator: '=' | '<' | '>'; value: number; clean: boolean; unit: string | null } | null {
   // пояснения в скобках («(HbA1c)», «(тиреотропный гормон)») и хвост закрывающей скобки
   let r = rest.replace(/\([^)]*\)/g, ' ');
+  // незакрытая скобка от перенесённого названия: «Холестерин-ЛПНП (по  1.88 …»
+  r = r.replace(/^\s*\([^)\d]{0,20}(?=\s)/, ' ');
   // скобка прочиталась криво («{HbA1c)») — отрезаем короткий хвост до «)»
   if (/^[^()]{0,16}\)/.test(r)) r = r.replace(/^[^()]{0,16}\)/, ' ');
   r = r.replace(/([<>≤≥])\s+(\d)/g, '$1$2');
@@ -298,8 +305,10 @@ function rows(text: string): { line: string; head: string; tail: string[] }[] {
         if (/^\s/.test(l)) break;
         const [frag, ...more] = l.trim().split(/\s{2,}/);
         const after = more.join(' ');
-        // дальше в строке — новый результат: это уже следующая строка таблицы
-        if (/^[<>≤≥]?\s?\d/.test(after) && !/^\d{1,2}\.\d{1,2}\.\d{2,4}\b/.test(after)) break;
+        // в колонке результата что-то есть («5.0», «отрицат.») — это уже следующая строка таблицы;
+        // допустимы только дата прошлого результата или текст далеко справа (комментарий)
+        const afterAt = more.length ? l.indexOf(more[0], frag.length) : -1;
+        if (after && !/^\d{1,2}\.\d{1,2}\.\d{2,4}\b/.test(after) && afterAt < 50) break;
         if (/^[<>≤≥]?\s?\d/.test(frag) || frag.length > 30 || !/[a-zа-яё]/i.test(frag)) break;
         tail.push(frag);
       }
@@ -308,10 +317,20 @@ function rows(text: string): { line: string; head: string; tail: string[] }[] {
   });
 }
 
-/** Разбор текста бланка. Первое найденное значение показателя побеждает. */
+/** Дата взятия пробы в шапке бланка: «Проба взята: 08.10.2026 07:39», «Дата взятия биоматериала: 08.10.2026». */
+const SAMPLE_DATE = /(?:проба взята|взяти[яе] (?:пробы|биоматериала|материала))[^0-9]{0,40}(\d{1,2})\.(\d{1,2})\.(\d{4})/i;
+
+/**
+ * Разбор текста бланка. В одном файле бывают анализы за разные даты (выгрузка из личного кабинета):
+ * если показатель встречается несколько раз — берём значение с самой свежей датой пробы, при равных — первое.
+ */
 export function parseBlank(text: string): Found[] {
   const out = new Map<string, Found>();
+  const dated = new Map<string, string>();
+  let sampleDate = '';
   for (const row of rows(text)) {
+    const d = SAMPLE_DATE.exec(row.line);
+    if (d) sampleDate = `${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}`;
     let line = row.line.replace(/\s+/g, ' ').trim();
     if (line.length < 3) continue;
     let n = norm(line);
@@ -330,7 +349,8 @@ export function parseBlank(text: string): Found[] {
     }
     const fuzzy = exact ? null : fuzzyLine(n);
     const hit = exact ? { id: exact.c.id, end: exact.end } : fuzzy;
-    if (!hit || out.has(hit.id)) continue;
+    if (!hit) continue;
+    if (out.has(hit.id) && (dated.get(hit.id) ?? '') >= sampleDate) continue;
     const v = valueAfter(line.slice(hit.end));
     if (!v || !Number.isFinite(v.value)) continue;
     const ind = CATALOG.find((i) => i.id === hit.id)!;
@@ -369,6 +389,7 @@ export function parseBlank(text: string): Found[] {
       f.check = true;
     }
     out.set(ind.id, f);
+    dated.set(ind.id, sampleDate);
   }
   return [...out.values()];
 }

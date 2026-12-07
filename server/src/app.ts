@@ -56,7 +56,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
   // Аудио не читаем в память: маршрут сам пишет поток на диск (запись может быть часовой)
   app.addContentTypeParser(/^audio\//, (_req, payload, done) => done(null, payload));
   // Бланки анализов: фото и PDF
-  app.addContentTypeParser(/^(image\/|application\/pdf)/, { parseAs: 'buffer', bodyLimit: 15 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  app.addContentTypeParser(/^(image\/|application\/pdf)/, { parseAs: 'buffer', bodyLimit: 30 * 1024 * 1024 }, (_req, body, done) => done(null, body));
 
   await app.register(cors, { origin: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] });
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
@@ -66,6 +66,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof ApiError) return reply.status(err.status).send({ error: err.code, message: err.message });
     const e = err as { statusCode?: number; message?: string };
+    if (e.statusCode === 413) return reply.status(413).send({ error: 'too_large', message: 'Файл слишком большой (больше 30 МБ). Загрузите бланк частями или сфотографируйте страницы' });
     if (e.statusCode === 429) return reply.status(429).send({ error: 'too_many_requests', message: 'Слишком много запросов' });
     if (e.statusCode && e.statusCode < 500) return reply.status(e.statusCode).send({ error: 'bad_request', message: e.message });
     req.log.error(err);

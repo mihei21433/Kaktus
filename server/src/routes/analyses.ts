@@ -57,7 +57,7 @@ export async function analysesRoutes(app: FastifyInstance, { db, files, auth, pu
     return { ok: true };
   });
 
-  app.post('/me/measurements/:mid/blanks', { bodyLimit: 15 * 1024 * 1024 }, async (req) => {
+  app.post('/me/measurements/:mid/blanks', { bodyLimit: 30 * 1024 * 1024 }, async (req) => {
     const { mid } = parse(z.object({ mid: zId }), req.params);
     const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     const ext = BLANK_TYPES[type];
