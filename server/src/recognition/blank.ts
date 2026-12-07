@@ -32,7 +32,7 @@ const ALIASES: Record<string, AliasRule> = {
   vit_c: { aliases: ['витамин с', 'аскорбиновая кислота', 'vitamin c'] },
   zinc: { aliases: ['цинк', 'zinc'] },
   selenium: { aliases: ['селен', 'selenium'] },
-  vit_d: { aliases: ['25-он витамин d', '25-oh витамин d', '25(oh)d', '25-гидроксивитамин d', '25-гидроксикальциферол', 'витамин d', '25-oh', 'кальцидиол'], exclude: ['1,25', '1.25'] },
+  vit_d: { aliases: ['витамин 25(oh) d', 'витамин 25(oh)', 'витамин 25-oh d', '25-он витамин d', '25-oh витамин d', '25(oh)d', '25-гидроксивитамин d', '25-гидроксикальциферол', 'витамин d', '25-oh', 'кальцидиол'], exclude: ['1,25', '1.25'] },
   folate: { aliases: ['фолиевая кислота', 'фолаты', 'фолат', 'folate', 'folic acid'] },
   phosphorus: { aliases: ['фосфор неорганический', 'неорганический фосфор', 'фосфор', 'phosphorus'], exclude: ['моч'] },
   iodine: { aliases: ['йод', 'iodine'] },
@@ -57,7 +57,7 @@ const ALIASES: Record<string, AliasRule> = {
     aliases: ['холестерин общий', 'общий холестерин', 'холестерол общий', 'общий холестерол', 'холестерин', 'холестерол', 'cholesterol'],
     exclude: ['лпвп', 'лпнп', 'лпонп', 'hdl', 'ldl', 'липопротеин', 'не-лп', 'неlп', 'атероген'],
   },
-  hdl: { aliases: ['холестерин-лпвп', 'холестерол-лпвп', 'лпвп', 'липопротеины высокой плотности', 'hdl'] },
+  hdl: { aliases: ['холестерин-лпвп', 'холестерол-лпвп', 'лпвп', 'липопротеины высокой плотности', 'hdl'], exclude: ['не-', 'не лп', 'non-hdl', 'non hdl'] },
   ldl: { aliases: ['холестерин-лпнп', 'холестерол-лпнп', 'лпнп', 'липопротеины низкой плотности', 'ldl'], exclude: ['очень низкой', 'лпонп'] },
   creatinine: { aliases: ['креатинин', 'creatinine'], exclude: ['моч', 'клиренс', 'скф', 'киназ'] },
   urea: { aliases: ['мочевина', 'urea'], exclude: ['азот'] },
@@ -276,14 +276,58 @@ function valueAfter(rest: string): { raw: string; comparator: '=' | '<' | '>'; v
   return null;
 }
 
+/** Пометки мелким шрифтом («ᴺᴬ» — вне аккредитации, надстрочные цифры сносок) — не часть названия и не результат. */
+const MARKS = /[\u1d00-\u1dbf\u2070-\u209f¹²³]+/g;
+const clean = (s: string) => s.replace(MARKS, ' ');
+
+/**
+ * Строки бланка с «хвостами» названий. В таблицах лабораторий (Инвитро и др.) длинное название
+ * переносится в той же колонке на следующие строки: «Холестерин-  1.62 …» / «ЛПВП  08.10.26».
+ * Хвост — текст в начале следующей строки, после которого нет нового результата.
+ * Строки с отступом (колонка комментария) пропускаем.
+ */
+function rows(text: string): { line: string; head: string; tail: string[] }[] {
+  const lines = text.split(/\r?\n/).map(clean);
+  return lines.map((line, i) => {
+    const head = /^\S/.test(line) ? (line.split(/\s{2,}/)[0] ?? '') : '';
+    const tail: string[] = [];
+    if (head && /\s{2,}[<>≤≥]?\s?\d/.test(line)) {
+      for (let j = i + 1; j < lines.length && j <= i + 14 && tail.length < 2; j++) {
+        const l = lines[j];
+        if (!l.trim() || /^\s{6,}/.test(l)) continue; // пусто или колонка комментария
+        if (/^\s/.test(l)) break;
+        const [frag, ...more] = l.trim().split(/\s{2,}/);
+        const after = more.join(' ');
+        // дальше в строке — новый результат: это уже следующая строка таблицы
+        if (/^[<>≤≥]?\s?\d/.test(after) && !/^\d{1,2}\.\d{1,2}\.\d{2,4}\b/.test(after)) break;
+        if (/^[<>≤≥]?\s?\d/.test(frag) || frag.length > 30 || !/[a-zа-яё]/i.test(frag)) break;
+        tail.push(frag);
+      }
+    }
+    return { line, head, tail };
+  });
+}
+
 /** Разбор текста бланка. Первое найденное значение показателя побеждает. */
 export function parseBlank(text: string): Found[] {
   const out = new Map<string, Found>();
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/\s+/g, ' ').trim();
+  for (const row of rows(text)) {
+    let line = row.line.replace(/\s+/g, ' ').trim();
     if (line.length < 3) continue;
-    const n = norm(line);
-    const exact = matchLine(n);
+    let n = norm(line);
+    let exact = matchLine(n);
+    // название с переносом: пробуем «начало + хвост»; берём, если совпадение заходит в хвост
+    if (row.tail.length) {
+      const head = row.head.replace(/\s+/g, ' ').trim();
+      const joined = `${head} ${row.tail.join(' ')} ${line.slice(head.length).trim()}`;
+      const jn = norm(joined);
+      const j = matchLine(jn);
+      if (j && j.end > head.length && (!exact || j.c.len > exact.c.len)) {
+        line = joined;
+        n = jn;
+        exact = j;
+      }
+    }
     const fuzzy = exact ? null : fuzzyLine(n);
     const hit = exact ? { id: exact.c.id, end: exact.end } : fuzzy;
     if (!hit || out.has(hit.id)) continue;

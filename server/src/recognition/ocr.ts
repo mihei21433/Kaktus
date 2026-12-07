@@ -12,7 +12,9 @@ import sharp from 'sharp';
 
 const run = promisify(execFile);
 const TIMEOUT = 90_000;
-const MAX_PAGES = 6;
+/** Текстовый PDF читается быстро — берём весь (бланки бывают на 10+ страниц); сканы распознаём не дальше 8 страниц. */
+const MAX_TEXT_PAGES = 40;
+const MAX_PAGES = 8;
 
 export class OcrError extends Error {
   constructor(
@@ -84,7 +86,7 @@ export function imageText(input: Buffer | string): Promise<string> {
 export function pdfText(file: string): Promise<string> {
   return serial(async () => {
     try {
-      const { stdout } = await run('pdftotext', ['-layout', '-l', String(MAX_PAGES), file, '-'], { timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024 });
+      const { stdout } = await run('pdftotext', ['-layout', '-l', String(MAX_TEXT_PAGES), file, '-'], { timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024 });
       if ((stdout.match(/[а-яё]/gi) ?? []).length > 40) return stdout;
     } catch {
       // нет текстового слоя или битый файл — пробуем как скан
