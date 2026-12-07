@@ -8,7 +8,7 @@ import { SphereTile } from '@/components/sphere-tile';
 import { tasksForDate, useApp } from '@/data/store';
 import { diffDays, formatDayMonth, formatTime, parseKey, todayKey } from '@/lib/date';
 import { Sphere, spheres } from '@/lib/spheres';
-import { Caption, Card, Ionicons, LinkButton, Screen, Small } from '@/ui';
+import { Caption, Card, Ionicons, Screen, Small } from '@/ui';
 import { colors, font } from '@/theme';
 
 const WEEKDAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
@@ -119,10 +119,19 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <LinkButton title="Все цели и сроки ›" onPress={() => router.push('/goals')} />
-        <LinkButton title="Все задачи ›" color={colors.textSecondary} onPress={() => router.push('/tasks')} />
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push('/makeover')}
+        style={({ pressed }) => ({
+          height: 48,
+          borderRadius: 14,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.green,
+          opacity: pressed ? 0.85 : 1,
+        })}>
+        <Text style={{ color: colors.greenText, fontSize: 16, fontWeight: '700', letterSpacing: 0.5 }}>Make Over</Text>
+      </Pressable>
     </Screen>
   );
 }

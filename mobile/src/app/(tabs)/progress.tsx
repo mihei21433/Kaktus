@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useApp } from '@/data/store';
 import { formatDayMonth, formatNumber, plural } from '@/lib/date';
 import { avgSteps, dayStatus, DayStatus, lastDays, streak, taskRate } from '@/lib/progress';
-import { Button, Card, Screen, Small, Stat } from '@/ui';
+import { Button, Card, RowLink, Screen, Small, Stat } from '@/ui';
 import { colors, font } from '@/theme';
 
 const STATUS_COLOR: Record<DayStatus, string> = {
@@ -40,6 +40,11 @@ export default function ProgressScreen() {
         <Stat label="Задачи" value={rate === null ? '0%' : `${Math.round(rate * 100)}%`} />
         <Stat label="Шаги в среднем" value={avg === null ? '—' : formatNumber(avg)} />
       </View>
+
+      <Card style={{ gap: 0, paddingVertical: 4 }}>
+        <RowLink title="Все цели и сроки" subtitle="цели по сферам и промежуточные сроки" onPress={() => router.push('/goals')} />
+        <RowLink title="Все задачи" subtitle="ежедневные и разовые задачи" onPress={() => router.push('/tasks')} />
+      </Card>
 
       {stream.modules.steps ? (
         <Card style={{ gap: 10 }}>
