@@ -13,7 +13,7 @@ export const RULES = { onPlanRate: 0.7, activeWithinDays: 2, silentDays: 3 };
 
 const HISTORY_DAYS = 14;
 
-type TaskRow = { id: string; membership_id: string; text: string; date: string; repeat_daily: boolean; from_moderator: boolean; comment: string | null };
+type TaskRow = { id: string; membership_id: string; text: string; date: string; repeat_daily: boolean; end_date: string | null; from_moderator: boolean; comment: string | null };
 
 export type DayView = {
   date: string;
@@ -55,7 +55,7 @@ export async function memberStats(
   const from = addDays(today, -(HISTORY_DAYS - 1));
 
   const tasks = await q.query<TaskRow>(
-    `select id, membership_id, text, date::text as date, repeat_daily, from_moderator, comment
+    `select id, membership_id, text, date::text as date, repeat_daily, end_date::text as end_date, from_moderator, comment
      from tasks where membership_id = any($1) and deleted_at is null and date <= $2 order by created_at`,
     [ids, today],
   );
@@ -98,7 +98,7 @@ export async function memberStats(
       const date = addDays(today, -i);
       if (date < joined) break;
       const dayTasks = myTasks
-        .filter((t) => (t.repeat_daily ? t.date <= date : t.date === date))
+        .filter((t) => (t.repeat_daily ? t.date <= date && (!t.end_date || date <= t.end_date) : t.date === date))
         .map((t) => {
           const at = done.get(`${t.id}|${date}`);
           return { id: t.id, text: t.text, done: !!at, fromModerator: t.from_moderator, doneAt: at?.toISOString() };

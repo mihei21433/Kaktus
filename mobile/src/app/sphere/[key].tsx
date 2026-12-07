@@ -17,7 +17,6 @@ import { colors, font } from '@/theme';
 const SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const FULL = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
 /** Отмечать выполнение можно за 7 прошедших дней; добавлять шаги — со вчерашнего дня и на 60 дней вперёд (как на сервере). */
-const MARK_BACK = 7;
 const ADD_AHEAD = 60;
 
 const monday = (date: string) => addDays(date, -((parseKey(date).getDay() + 6) % 7));
@@ -42,8 +41,10 @@ function SphereView({ s }: { s: Sphere }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const steps = sphereTasks(state.tasks, s, date);
   const done = steps.filter((t) => t.completions[date]).length;
-  const canMark = date <= today && date >= addDays(today, -MARK_BACK);
-  const canAdd = !!s.goal && date >= addDays(today, -1) && date <= addDays(today, ADD_AHEAD);
+  // Прошедшие дни закрыты: только просмотр. Отмечать — сегодня; добавлять и удалять — сегодня и вперёд.
+  const past = date < today;
+  const canMark = date === today;
+  const canAdd = !!s.goal && !past && date <= addDays(today, ADD_AHEAD);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/home'));
 
   const add = () => {
@@ -143,9 +144,9 @@ function SphereView({ s }: { s: Sphere }) {
                     key={t.id}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: isDone, disabled: !canMark }}
-                    disabled={!canMark}
-                    onPress={() => actions.toggleTask(t.id, date)}
-                    onLongPress={() => (t.fromModerator ? undefined : setRemoving(t))}
+                    disabled={past}
+                    onPress={() => (canMark ? actions.toggleTask(t.id, date) : undefined)}
+                    onLongPress={() => (t.fromModerator || past ? undefined : setRemoving(t))}
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -188,6 +189,7 @@ function SphereView({ s }: { s: Sphere }) {
               })
             )}
           </Card>
+          {date > today && steps.length ? <Small style={{ fontSize: 12 }}>Отметить шаг можно в его день</Small> : null}
 
           {canAdd ? (
             <>
@@ -221,8 +223,8 @@ function SphereView({ s }: { s: Sphere }) {
                 <Small style={{ fontSize: 11, alignSelf: 'center' }}>удалить — долгое нажатие</Small>
               </View>
             </>
-          ) : date < today ? (
-            <Small style={{ fontSize: 12 }}>На прошедшие дни шаги добавить нельзя</Small>
+          ) : past ? (
+            <Small style={{ fontSize: 12 }}>День прошёл — шаги изменить нельзя</Small>
           ) : null}
         </>
       ) : (
@@ -232,7 +234,11 @@ function SphereView({ s }: { s: Sphere }) {
       <ConfirmDialog
         visible={!!removing}
         title="Удалить шаг?"
-        message={removing?.repeatDaily ? `«${removing.text}» повторяется каждый день — он пропадёт из всех дней.` : `«${removing?.text ?? ''}»`}
+        message={
+          removing?.repeatDaily && removing.date < today
+            ? `«${removing.text}» перестанет появляться с сегодняшнего дня. Прошлые дни и отметки останутся.`
+            : `«${removing?.text ?? ''}»`
+        }
         confirmLabel="Удалить"
         onCancel={() => setRemoving(null)}
         onConfirm={() => {

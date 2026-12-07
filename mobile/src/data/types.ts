@@ -107,6 +107,8 @@ export type Task = {
   /** Дата задачи (для повторяющихся — первая дата) */
   date: string;
   repeatDaily: boolean;
+  /** Последний день повторяющейся задачи (её убрали не в первый день — прошлые дни остаются в истории) */
+  endDate?: string;
   minValue?: number;
   unit?: string;
   fromModerator?: boolean;

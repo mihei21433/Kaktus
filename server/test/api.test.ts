@@ -177,7 +177,7 @@ describe('Кактус API', () => {
     assert.equal((await call('POST', '/v1/me/tasks', t, task)).status, 200, 'повтор запроса безопасен');
     assert.equal((await call('PUT', `/v1/me/tasks/${taskId}/completions/${today}`, t, { done: true })).status, 200);
     const old = await call('PUT', `/v1/me/tasks/${taskId}/completions/2020-01-01`, t, { done: true });
-    assert.equal(old.status, 400, 'старую дату менять нельзя');
+    assert.equal(old.status, 403, 'старую дату менять нельзя');
 
     assert.equal((await call('PUT', `/v1/me/statements/${today}`, t, { text: 'Сегодня спокойна и собрана' })).status, 200);
     assert.equal((await call('PUT', `/v1/me/steps/${today}`, t, { count: 10100 })).status, 200);

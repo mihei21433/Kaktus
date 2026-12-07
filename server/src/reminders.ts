@@ -99,7 +99,7 @@ async function eveningText(db: Db, membershipId: string, date: string): Promise<
               select 1 from task_completions c where c.task_id = t.id and c.date = $2 and c.done))::int as done
      from tasks t
      where t.membership_id = $1 and t.deleted_at is null
-       and ((t.repeat_daily and t.date <= $2) or t.date = $2)`,
+       and ((t.repeat_daily and t.date <= $2 and (t.end_date is null or t.end_date >= $2)) or t.date = $2)`,
     [membershipId, date],
   );
   const left = r.total - r.done;

@@ -31,6 +31,7 @@ async function ownGoal(q: Queryable, membershipId: string, goalId: string) {
   return g;
 }
 
+const dayPassed = () => forbidden('День прошёл — шаги этого дня изменить нельзя');
 const alreadySent = () => new ApiError(409, 'statement_sent', 'Заявление на этот день уже отправлено — изменить его нельзя');
 
 export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }: Deps) {
@@ -49,7 +50,8 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
       req.body,
     );
     const { membership, stream } = await requireMember(db, req.userId);
-    checkDate(b.date, stream.timezone, 1, 60);
+    if (b.date < todayIn(stream.timezone)) throw dayPassed();
+    checkDate(b.date, stream.timezone, 0, 60);
     await ownGoal(db, membership.id, b.goalId);
     await db.query(
       `insert into tasks (id, membership_id, goal_id, text, date, repeat_daily, min_value, unit)
@@ -59,21 +61,36 @@ export async function dataRoutes(app: FastifyInstance, { db, files, auth, cfg }:
     return { ok: true };
   });
 
+  /**
+   * Удалить свой шаг. Прошедшие дни закрыты: разовый шаг прошедшего дня удалить нельзя;
+   * шаг «каждый день», начатый раньше, перестаёт появляться с сегодняшнего дня, а история остаётся.
+   */
   app.delete('/me/tasks/:id', async (req) => {
     const { id } = parse(z.object({ id: zId }), req.params);
-    const { membership } = await requireMember(db, req.userId);
-    const [t] = await db.query<{ from_moderator: boolean }>('select from_moderator from tasks where id = $1 and membership_id = $2', [id, membership.id]);
+    const { membership, stream } = await requireMember(db, req.userId);
+    const [t] = await db.query<{ from_moderator: boolean; date: string; repeat_daily: boolean }>(
+      'select from_moderator, date::text as date, repeat_daily from tasks where id = $1 and membership_id = $2 and deleted_at is null',
+      [id, membership.id],
+    );
     if (!t) throw notFound('Задача не найдена');
     if (t.from_moderator) throw forbidden('Задачу поставил модератор — удалить её нельзя');
-    await db.query('update tasks set deleted_at = now() where id = $1', [id]);
-    return { ok: true };
+    const today = todayIn(stream.timezone);
+    if (t.date >= today) {
+      await db.query('update tasks set deleted_at = now() where id = $1', [id]);
+      return { ok: true };
+    }
+    if (!t.repeat_daily) throw dayPassed();
+    await db.query('update tasks set end_date = $2 where id = $1 and (end_date is null or end_date > $2)', [id, addDays(today, -1)]);
+    return { ok: true, endDate: addDays(today, -1) };
   });
 
   app.put('/me/tasks/:id/completions/:date', async (req) => {
     const p = parse(z.object({ id: zId, date: zDate }), req.params);
     const b = parse(z.object({ done: z.boolean() }), req.body);
     const { membership, stream } = await requireMember(db, req.userId);
-    checkDate(p.date, stream.timezone, 7, 0);
+    // отмечать можно только сегодняшние шаги: прошедший день закрыт, будущий ещё не наступил
+    if (p.date < todayIn(stream.timezone)) throw dayPassed();
+    checkDate(p.date, stream.timezone, 0, 0);
     const [t] = await db.query('select 1 from tasks where id = $1 and membership_id = $2 and deleted_at is null', [p.id, membership.id]);
     if (!t) throw notFound('Задача не найдена');
     await db.query(

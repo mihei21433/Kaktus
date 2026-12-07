@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
-import { todayKey } from '@/lib/date';
+import { addDays, todayKey } from '@/lib/date';
 import { PHONE_STEPS_SOURCE, phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
 import { enableStepsBackground } from '@/lib/steps-background';
 import * as accounts from './accounts';
@@ -320,8 +320,18 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
           unit: task.unit,
         });
       },
+      /** Сегодняшний или будущий шаг удаляется целиком; «каждый день», начатый раньше, — обрывается вчерашним днём. */
       deleteTask(id: string) {
-        setState((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id || t.fromModerator) }));
+        const today = todayKey();
+        const yesterday = addDays(today, -1);
+        setState((s) => ({
+          ...s,
+          tasks: s.tasks.flatMap((t) => {
+            if (t.id !== id || t.fromModerator) return [t];
+            if (t.date >= today) return [];
+            return t.repeatDaily ? [{ ...t, endDate: t.endDate && t.endDate < yesterday ? t.endDate : yesterday }] : [t];
+          }),
+        }));
         sync('DELETE', `/v1/me/tasks/${id}`);
       },
 
@@ -524,7 +534,7 @@ export function useApp() {
 /* ---------- Селекторы ---------- */
 
 export function tasksForDate(tasks: Task[], date: string): Task[] {
-  return tasks.filter((t) => (t.repeatDaily ? t.date <= date : t.date === date));
+  return tasks.filter((t) => (t.repeatDaily ? t.date <= date && (!t.endDate || date <= t.endDate) : t.date === date));
 }
 
 export function goalProgress(g: Goal): number {
