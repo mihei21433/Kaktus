@@ -78,7 +78,16 @@ export function useCalendar(streamId?: string) {
     }, [reload]),
   );
 
-  return { data, error, reload };
+  /** Показать новую версию календаря сразу (например, после переноса события) и сохранить её на телефоне. */
+  const apply = useCallback(
+    (c: Calendar) => {
+      setData(c);
+      void remember(c, streamId);
+    },
+    [streamId],
+  );
+
+  return { data, error, reload, apply };
 }
 
 /** Найти событие в сохранённом календаре (для экрана правки). */
