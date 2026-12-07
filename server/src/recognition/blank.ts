@@ -391,6 +391,17 @@ export function parseBlank(text: string): Found[] {
     out.set(ind.id, f);
     dated.set(ind.id, sampleDate);
   }
+  // в файле анализы за разные даты: значение из анализа на месяц и больше старше свежего — отметить
+  // (анализы одного обследования сдают в разные дни недели — их не трогаем)
+  const newest = [...dated.values()].sort().at(-1) ?? '';
+  const MONTH = 31 * 86_400_000;
+  for (const [id, f] of out) {
+    const d = dated.get(id) ?? '';
+    if (d && newest && Date.parse(newest) - Date.parse(d) > MONTH) {
+      f.check = true;
+      f.note = `Из анализа от ${d.split('-').reverse().join('.')} — в файле есть анализы свежее`;
+    }
+  }
   return [...out.values()];
 }
 

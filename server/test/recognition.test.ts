@@ -160,6 +160,15 @@ describe('Выгрузка из личного кабинета: разные д
     assert.deepEqual([r.zinc.value, r.zinc.check], [1.1, false]);
     assert.equal(r.ldl.value, 1.88);
     assert.equal(r.protein, undefined);
+    assert.equal(r.glucose.check, false);
+  });
+
+  it('показатель есть только в старом анализе — помечен для проверки с датой', () => {
+    const r = byId(text + '\n' + ['Үлгі алынған күні жəне уақыты (Проба взята):                01.07.2025 09:58', 'Витамин В12 ᴺᴬ                   328                пг/мл        187 - 883'].join('\n'));
+    assert.equal(r.b12.value, 328);
+    assert.equal(r.b12.check, true);
+    assert.match(r.b12.note ?? '', /01\.07\.2025/);
+    assert.equal(r.glucose.check, false);
   });
 });
 
