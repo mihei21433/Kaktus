@@ -10,6 +10,7 @@ const TABS: TabDef[] = [
   { name: 'streams', label: 'Потоки', icon: 'albums-outline' },
   { name: 'requests', label: 'Заявки', icon: 'person-add-outline' },
   { name: 'broadcasts', label: 'Рассылки', icon: 'paper-plane-outline' },
+  { name: 'vp', label: 'Папка VP', icon: 'folder-open-outline' },
   { name: 'settings', label: 'Настройки', icon: 'settings-outline' },
 ];
 

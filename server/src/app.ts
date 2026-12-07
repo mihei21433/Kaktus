@@ -21,6 +21,7 @@ import { streamConfigRoutes } from './routes/stream-config.js';
 import { buildStreamWorkbook } from './export.js';
 import { InstagramClient } from './instagram/client.js';
 import { blogRoutes, instagramPublicRoutes } from './routes/blog.js';
+import { folderRoutes } from './routes/folder.js';
 
 /** Скрывает токен в адресах подписанных ссылок. */
 export const redactUrl = (url: string) => url.replace(/^(\/v1\/(?:audio|files\/(?:blank|export))\/)[^/?]+/, '$1***');
@@ -156,6 +157,7 @@ export async function buildApp(db: Db, cfg: Config, opts: { logger?: boolean; me
         await analysesRoutes(r, deps);
         await streamConfigRoutes(r, deps);
         await blogRoutes(r, deps);
+        await folderRoutes(r, deps);
       });
     },
     { prefix: '/v1' },
