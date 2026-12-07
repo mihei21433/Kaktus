@@ -121,16 +121,25 @@ export default function HomeScreen() {
 
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="Make Over"
         onPress={() => router.push('/makeover')}
         style={({ pressed }) => ({
-          height: 48,
-          borderRadius: 14,
+          flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.green,
+          gap: 12,
+          backgroundColor: colors.card,
+          borderRadius: 18,
+          paddingHorizontal: 12,
+          paddingVertical: 12,
+          borderTopWidth: 4,
+          borderTopColor: colors.blue,
           opacity: pressed ? 0.85 : 1,
         })}>
-        <Text style={{ color: colors.greenText, fontSize: 16, fontWeight: '700', letterSpacing: 0.5 }}>Make Over</Text>
+        <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#14283D', alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="sparkles-outline" size={18} color={colors.blue} />
+        </View>
+        <Text style={{ flex: 1, fontSize: 15, fontWeight: '700', color: colors.text }}>Make Over</Text>
+        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
       </Pressable>
     </Screen>
   );
