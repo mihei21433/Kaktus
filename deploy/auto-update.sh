@@ -25,11 +25,15 @@ update_api() {
   # Сборка образа на самом сервере (npm ci, TypeScript, Tesseract) занимает память и процессор так,
   # что сервер переставал отвечать на ~30 минут. Поэтому берём готовый образ, который собрал GitHub,
   # а собираем сами, только если его нет.
-  IMG="${API_IMAGE:-ghcr.io/mihei21433/kaktus-api}:$NEW"
-  if docker pull -q "$IMG" > /dev/null 2>&1; then
+  URL="${IMAGE_URL:-https://github.com/mihei21433/Kaktus/releases/download/server-image}/kaktus-api-$NEW.tar.gz"
+  TMP=/tmp/kaktus-api-image.tar.gz
+  if (curl -fsSL --retry 3 -m 900 -o "$TMP" "$URL" || wget -q -T 60 -O "$TMP" "$URL") 2>/dev/null &&
+    docker load -q -i "$TMP" > /dev/null && docker tag kaktus-api:latest "kaktus-api:$NEW"; then
+    rm -f "$TMP"
     echo "$(date '+%F %T') готовый образ скачан"
     GIT_SHA=$NEW docker compose up -d --no-build --remove-orphans
   else
+    rm -f "$TMP"
     echo "$(date '+%F %T') готового образа нет — собираю на сервере"
     GIT_SHA=$NEW docker compose up -d --build --remove-orphans
   fi
@@ -41,6 +45,8 @@ update_api() {
       echo "$NEW" > .deployed
       rm -f .failed
       echo "$(date '+%F %T') готово"
+      # старые версии образа: работающую docker удалить не даст
+      docker images kaktus-api --format '{{.Tag}}' | grep -vx "$NEW" | while read -r t; do docker rmi "kaktus-api:$t" > /dev/null 2>&1 || true; done
       docker image prune -f > /dev/null 2>&1 || true
       cd ..
       return 0
