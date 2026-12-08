@@ -22,7 +22,17 @@ update_api() {
   if docker compose ps --status running --services 2>/dev/null | grep -qx db; then
     ./backup.sh || echo "$(date '+%F %T') резервная копия не удалась"
   fi
-  GIT_SHA=$NEW docker compose up -d --build --remove-orphans
+  # Сборка образа на самом сервере (npm ci, TypeScript, Tesseract) занимает память и процессор так,
+  # что сервер переставал отвечать на ~30 минут. Поэтому берём готовый образ, который собрал GitHub,
+  # а собираем сами, только если его нет.
+  IMG="${API_IMAGE:-ghcr.io/mihei21433/kaktus-api}:$NEW"
+  if docker pull -q "$IMG" > /dev/null 2>&1; then
+    echo "$(date '+%F %T') готовый образ скачан"
+    GIT_SHA=$NEW docker compose up -d --no-build --remove-orphans
+  else
+    echo "$(date '+%F %T') готового образа нет — собираю на сервере"
+    GIT_SHA=$NEW docker compose up -d --build --remove-orphans
+  fi
   # Caddyfile подключён файлом: изменения в нём применяем без перезапуска
   docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile > /dev/null 2>&1 || true
 

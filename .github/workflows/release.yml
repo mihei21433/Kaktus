@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release
@@ -43,7 +44,7 @@ jobs:
           npm test
       - name: Сервер — сборка Docker-образа (как на сервере)
         run: |
-          docker build -t kaktus-api server
+          docker build -t kaktus-api --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" server
           docker run --rm --entrypoint sh kaktus-api -c 'tesseract --list-langs | grep -qx rus && command -v pdftotext >/dev/null && node -e "require(\"sharp\")" && echo "образ в порядке"'
       - name: Приложение — типы и линтер
         working-directory: mobile
@@ -51,6 +52,19 @@ jobs:
           npm ci
           npx tsc --noEmit
           npx eslint src
+      - name: Отдать готовый образ сервера (ghcr.io) — сервер его скачает, а не будет собирать сам
+        run: |
+          IMG="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kaktus-api:$GITHUB_SHA"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag kaktus-api "$IMG"
+          docker push -q "$IMG"
+          docker logout ghcr.io
+          # Сервер скачивает образ без пароля: пакет должен быть публичным
+          if docker manifest inspect "$IMG" > /dev/null 2>&1; then
+            echo "Образ доступен серверу: $IMG"
+          else
+            echo "::warning::Образ $IMG закрыт — сервер соберёт его сам (медленно). Откройте пакет kaktus-api: GitHub → Packages → kaktus-api → Package settings → Change visibility → Public"
+          fi
 
   server:
     name: Сервер

@@ -17,6 +17,8 @@ services:
       retries: 10
 
   api:
+    # Готовый образ собирает GitHub (выкатка) — сервер только скачивает его. Без образа соберёт сам из ../server.
+    image: ${API_IMAGE:-ghcr.io/mihei21433/kaktus-api}:${GIT_SHA:-local}
     build: ../server
     restart: unless-stopped
     env_file: .env
