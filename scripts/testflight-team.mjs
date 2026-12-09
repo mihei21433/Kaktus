@@ -108,7 +108,10 @@ const missing = [
 if (!REVIEW_CODE) missing.push('код потока «Проверка Apple» (поле review_code при запуске)');
 
 // 5. Внешняя группа с общей ссылкой
-let group = (await asc('GET', `/v1/betaGroups?filter[app]=${APP_ID}&filter[name]=${encodeURIComponent(GROUP)}`)).data[0];
+// Внутренняя группа с тем же именем (добавляли коллег вручную) не подходит: общей ссылки у неё быть не может
+const groups = (await asc('GET', `/v1/betaGroups?filter[app]=${APP_ID}&limit=50`)).data;
+for (const g of groups) console.log(`  группа «${g.attributes.name}»: ${g.attributes.isInternalGroup ? 'внутренняя' : 'внешняя'}${g.attributes.publicLink ? ', ссылка ' + g.attributes.publicLink : ''}`);
+let group = groups.find((g) => g.attributes.name === GROUP && !g.attributes.isInternalGroup);
 if (!group)
   group = (
     await asc('POST', '/v1/betaGroups', {
