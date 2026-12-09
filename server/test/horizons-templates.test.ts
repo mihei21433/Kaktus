@@ -125,15 +125,21 @@ describe('Сроки целей и шаблон', () => {
     assert.equal(kept.name, 'Спринт 21 день');
   });
 
-  it('модератор видит сроки и сохраняет шаблон, но менять программу может координатор', async () => {
+  it('модератор настраивает сроки и шаблон, но удалить срок может только координатор', async () => {
     const helper = await login('+77070000002');
     await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77070000002' });
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken)).status, 200);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken, { name: 'X', days: 2 })).status, 403);
+    const added = await call('POST', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken, { name: 'X', days: 2 });
+    assert.equal(added.status, 200);
+    const x = added.body.find((h: { name: string }) => h.name === 'X');
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}/horizons/${x.id}`, helper.accessToken, { enabled: false })).status, 200);
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/template`, helper.accessToken)).status, 200);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/apply-template`, helper.accessToken)).status, 403);
-    await db.query(`update stream_moderators set role = 'coordinator' where stream_id = $1 and user_id = $2`, [streamId, helper.userId]);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken, { name: 'X', days: 2 })).status, 200);
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/apply-template`, helper.accessToken)).status, 200);
+    const left = (await call('GET', `/v1/mod/streams/${streamId}/horizons`, helper.accessToken)).body.find((h: { name: string }) => h.name === 'X');
+    if (left) {
+      assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/horizons/${left.id}`, helper.accessToken)).status, 403);
+      await db.query(`update stream_moderators set role = 'coordinator' where stream_id = $1 and user_id = $2`, [streamId, helper.userId]);
+      assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/horizons/${left.id}`, helper.accessToken)).status, 200);
+    }
   });
 });

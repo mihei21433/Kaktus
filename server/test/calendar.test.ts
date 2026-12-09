@@ -102,12 +102,13 @@ describe('Календарь', () => {
     assert.deepEqual(b.events.map((e) => e.title), ['День бадди'], 'у другого потока — свои даты');
 
     const id = a.events[0].id;
-    assert.equal((await call('PUT', `/v1/mod/calendar/${id}`, anna.accessToken, { kind: 'buddy', title: 'x', startDate: '2026-12-01' })).status, 403);
-    assert.equal((await call('DELETE', `/v1/mod/calendar/${id}`, mod.accessToken)).status, 403, 'модератор не меняет');
-    assert.equal((await call('POST', `/v1/mod/streams/${s61}/calendar`, anna.accessToken, { kind: 'buddy', title: 'x', startDate: '2026-12-01' })).status, 403);
+    assert.equal((await call('PUT', `/v1/mod/calendar/${id}`, anna.accessToken, { kind: 'buddy', title: 'x', startDate: '2026-12-01' })).status, 404);
+    assert.equal((await call('DELETE', `/v1/mod/calendar/${id}`, mod.accessToken)).status, 403, 'модератор не удаляет события');
+    assert.equal((await call('POST', `/v1/mod/streams/${s61}/calendar`, anna.accessToken, { kind: 'buddy', title: 'x', startDate: '2026-12-01' })).status, 404);
     const m = await call('GET', `/v1/mod/streams/${s61}/calendar`, mod.accessToken);
     assert.equal(m.status, 200, 'модератор своего потока смотрит');
-    assert.equal((m.body as unknown as Cal).canEdit, false);
+    assert.equal((m.body as unknown as Cal).canEdit, true, 'модератор своего потока добавляет и меняет события');
+    assert.equal((m.body as unknown as Cal & { canDelete: boolean }).canDelete, false);
     assert.equal((await call('GET', `/v1/mod/streams/${s62}/calendar`, mod.accessToken)).status, 404, 'чужой поток не виден');
   });
 
@@ -142,7 +143,7 @@ describe('Календарь', () => {
     assert.equal(pre.status, 200);
     assert.equal(pre.body.count, 52);
     assert.equal(pre.body.endDate, '2027-03-28');
-    assert.equal((await call('GET', `/v1/mod/streams/${s62}/calendar/program?start=2026-12-11`, mod.accessToken)).status, 403);
+    assert.equal((await call('GET', `/v1/mod/streams/${s62}/calendar/program?start=2026-12-11`, mod.accessToken)).status, 404);
     const before = ((await call('GET', '/v1/calendar', boris.accessToken)).body as unknown as Cal).events;
     assert.equal(before.length, 1);
 
@@ -164,7 +165,7 @@ describe('Календарь', () => {
     const back = await call('PUT', `/v1/mod/streams/${s62}/calendar`, trainer.accessToken, { events: before.map(({ kind, title, startDate, endDate, time }) => ({ kind, title, startDate, endDate, time })) });
     assert.equal(back.status, 200);
     assert.deepEqual((back.body as unknown as Cal).events.map((e) => e.title), ['День бадди']);
-    assert.equal((await call('PUT', `/v1/mod/streams/${s62}/calendar`, anna.accessToken, { events: [] })).status, 403);
-    assert.equal((await call('POST', `/v1/mod/streams/${s62}/calendar/program`, anna.accessToken, { startDate: '2027-01-08', mode: 'add' })).status, 403);
+    assert.equal((await call('PUT', `/v1/mod/streams/${s62}/calendar`, anna.accessToken, { events: [] })).status, 404);
+    assert.equal((await call('POST', `/v1/mod/streams/${s62}/calendar/program`, anna.accessToken, { startDate: '2027-01-08', mode: 'add' })).status, 404);
   });
 });

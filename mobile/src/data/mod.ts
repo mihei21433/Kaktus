@@ -18,7 +18,8 @@ const RANK: Record<StreamRole, number> = { owner: 4, trainer: 3, coordinator: 2,
 export const canManage = (me: StreamRole, other: StreamRole) => RANK[me] > RANK[other];
 /** Координаторов назначают владелец и тренеры; модераторов — все. */
 /** Программу потока (сроки, цели, модули, нормативы, нормы анализов, шаблон) меняют координатор и выше. */
-export const canEditProgram = (me: StreamRole) => RANK[me] >= RANK.coordinator;
+/** Удалять (например, свой срок целей) — тренер, координатор и владелец. Настраивать программу может вся команда. */
+export const canRemove = (me: StreamRole) => RANK[me] >= RANK.coordinator;
 export const canAssignCoordinator = (me: StreamRole) => RANK[me] >= RANK.trainer;
 
 export type Trainer = { userId: string; name: string; contact: string | null; avatarUrl?: string | null; streams: number };
@@ -29,6 +30,8 @@ export type StreamSummary = Stream & {
   members: number;
   pending: number;
   counts: Record<MemberLabel, number>;
+  /** Кому написать сегодня (как в «Кому написать», без отмеченных «связались») */
+  write?: number;
 };
 
 export type Overview = { streams: StreamSummary[]; totals: { members: number; attention: number } };

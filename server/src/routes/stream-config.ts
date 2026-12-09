@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { requireModerator, requireProgramEditor, requireStreamAccess } from '../access.js';
+import { requireModerator, requireProgramEditor, requireRemover, requireStreamAccess } from '../access.js';
 import type { Deps } from '../context.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse, zId, zText } from '../lib/validate.js';
@@ -71,7 +71,7 @@ export async function streamConfigRoutes(app: FastifyInstance, { db }: Deps) {
   app.delete('/mod/streams/:id/horizons/:hid', async (req) => {
     await requireModerator(db, req.userId);
     const p = parse(z.object({ id: zId, hid: z.string().min(1).max(40) }), req.params);
-    await requireProgramEditor(db, req.userId, p.id);
+    await requireRemover(db, req.userId, p.id);
     const all = await view(p.id);
     const h = all.find((x) => x.id === p.hid);
     if (!h) throw notFound('Срок не найден');

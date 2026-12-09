@@ -6,9 +6,10 @@ import { Avatar, LoadState } from '@/components/mod-ui';
 import { api } from '@/data/api';
 import { AttentionSummary } from '@/components/attention';
 import { Attention, MemberRow, Overview, ROLE_LABEL, useQuery } from '@/data/mod';
+import { ActionTile, NewStreamTile, StreamHub, StreamTile, TileGrid } from '@/components/stream-tiles';
 import { useApp } from '@/data/store';
-import { plural } from '@/lib/date';
-import { Button, Caption, Card, Field, Header, Ionicons, RowLink, Screen, Small, Stat, Tag } from '@/ui';
+import { formatDayMonth, plural, todayKey } from '@/lib/date';
+import { Caption, Card, Field, Header, Ionicons, RowLink, Screen, Small, Tag } from '@/ui';
 import { colors, font } from '@/theme';
 
 export default function StreamsScreen() {
@@ -17,109 +18,74 @@ export default function StreamsScreen() {
   const [search, setSearch] = useState('');
   const { state } = useApp();
   const staff = !!state.account?.platformRole;
+  const searching = !!search.trim();
+  // У модератора и координатора с одним потоком сразу открыт его поток — без лишнего списка
+  const single = data && !staff && data.streams.length === 1 ? data.streams[0] : null;
+  const firstName = (state.profile.name || '').trim().split(/\s+/)[0];
 
   return (
-    <Screen inTabs header={<Header title="Потоки" rightIcon={staff ? 'add' : undefined} rightColor={colors.blue} onRight={staff ? () => router.push('/mod/stream-new') : undefined} />}>
-      <Field value={search} onChangeText={setSearch} placeholder="Поиск по потокам и участникам" focusColor={colors.blue} />
-      {data?.streams.length ? (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button
-            title="Индекс здоровья"
-            variant="secondary"
-            small
-            style={{ flex: 1 }}
-            onPress={() =>
-              data.streams.length === 1
-                ? router.push({ pathname: '/mod/health/[id]', params: { id: data.streams[0].id } })
-                : router.push('/mod/health')
-            }
-          />
-          <Button title="Экспорт" variant="secondary" small style={{ flex: 1 }} onPress={() => router.push({ pathname: '/mod/health', params: { mode: 'export' } })} />
-        </View>
-      ) : null}
+    <Screen
+      inTabs
+      header={<Header title={single ? single.name : 'Потоки'} rightIcon={staff ? 'add' : undefined} rightColor={colors.blue} onRight={staff ? () => router.push('/mod/stream-new') : undefined} />}>
+      <Field value={search} onChangeText={setSearch} placeholder={single ? 'Поиск участника' : 'Поиск по потокам и участникам'} focusColor={colors.blue} />
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
-      {data && !search.trim() ? <AttentionSummary data={attention.data} /> : null}
-      {data && !search.trim() && (staff || data.streams.length > 1) ? (
-        <Card style={{ paddingVertical: 0 }}>
-          <RowLink title="Сводка по потокам" subtitle="заявки, кому написать, задачи, анализы, работа команды" onPress={() => router.push('/mod/summary')} />
-          {staff ? <RowLink title="Архив потоков" subtitle="завершённые потоки" onPress={() => router.push('/mod/archive')} /> : null}
-        </Card>
+      {data && searching ? <SearchResults overview={data} query={search.trim().toLowerCase()} /> : null}
+      {single && !searching ? (
+        <StreamHub
+          id={single.id}
+          greeting={
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Small style={{ fontSize: 13 }}>{formatDayMonth(todayKey())}</Small>
+                <Text style={font.h1} numberOfLines={1}>
+                  {firstName ? `Привет, ${firstName}` : 'Привет!'}
+                </Text>
+              </View>
+              <Tag label={(ROLE_LABEL[single.myRole] ?? 'Модератор').toUpperCase()} color={colors.blue} />
+            </View>
+          }
+        />
       ) : null}
-      {data && search.trim() ? <SearchResults overview={data} query={search.trim().toLowerCase()} /> : null}
-      {data && !search.trim() ? (
+      {data && !single && !searching ? (
         <>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Stat label="Участников" value={String(data.totals.members)} />
-            <Stat label="Требуют внимания" value={String(data.totals.attention)} sub="отстают и без отправок" subColor={colors.orange} />
+          <AttentionSummary data={attention.data} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <Caption>Активные потоки</Caption>
+            {data.streams.length ? (
+              <Small style={{ fontSize: 12 }}>
+                {data.streams.length} {plural(data.streams.length, ['поток', 'потока', 'потоков'])} · {data.totals.members}{' '}
+                {plural(data.totals.members, ['участник', 'участника', 'участников'])}
+              </Small>
+            ) : null}
           </View>
-          <Caption>Активные потоки</Caption>
-          {data.streams.length === 0 ? (
+          {data.streams.length === 0 && !staff ? (
             <Card style={{ gap: 8, alignItems: 'center', paddingVertical: 24 }}>
               <Text style={font.title}>Потоков пока нет</Text>
-              {staff ? (
-                <>
-                  <Small style={{ textAlign: 'center' }}>Создайте первый поток — участники вступят в него по коду.</Small>
-                  <Text style={{ color: colors.blue, fontWeight: '600', marginTop: 4 }} onPress={() => router.push('/mod/stream-new')}>
-                    + Создать поток
-                  </Text>
-                </>
-              ) : (
-                <Small style={{ textAlign: 'center' }}>Вас ещё не добавили в команду потока. Попросите тренера или координатора.</Small>
-              )}
+              <Small style={{ textAlign: 'center' }}>Вас ещё не добавили в команду потока. Попросите тренера или координатора.</Small>
             </Card>
+          ) : (
+            <TileGrid cols={2}>{[...data.streams.map((st) => <StreamTile key={st.id} s={st} />), ...(staff ? [<NewStreamTile key="new" />] : [])]}</TileGrid>
+          )}
+          {data.streams.length ? (
+            <>
+              <Caption>Быстрые действия</Caption>
+              <TileGrid cols={staff ? 4 : 3} gap={8}>
+                {[
+                  <ActionTile key="s" icon="stats-chart-outline" color={colors.blue} dim="#14263A" title="Сводка" onPress={() => router.push('/mod/summary')} />,
+                  <ActionTile
+                    key="h"
+                    icon="pulse-outline"
+                    color={colors.green}
+                    dim={colors.greenDim}
+                    title="Индекс здоровья"
+                    onPress={() => router.push('/mod/health')}
+                  />,
+                  <ActionTile key="e" icon="download-outline" color={colors.teal} dim={colors.tealDim} title="Экспорт" onPress={() => router.push({ pathname: '/mod/health', params: { mode: 'export' } })} />,
+                  ...(staff ? [<ActionTile key="a" icon="archive-outline" color={colors.textSecondary} dim={colors.cardAlt} title="Архив" onPress={() => router.push('/mod/archive')} />] : []),
+                ]}
+              </TileGrid>
+            </>
           ) : null}
-          {data.streams.map((s) => {
-            const total = Math.max(1, s.counts.on_plan + s.counts.behind + s.counts.no_reports + s.counts.new);
-            const seg = [
-              [s.counts.on_plan, colors.green],
-              [s.counts.behind, colors.orange],
-              [s.counts.no_reports, colors.red],
-              [s.counts.new, colors.textSecondary],
-            ] as const;
-            return (
-              <Card key={s.id} style={{ gap: 10, paddingBottom: 0 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={font.title}>{s.name}</Text>
-                    <Small style={{ fontSize: 12 }}>
-                      {s.members} {plural(s.members, ['участник', 'участника', 'участников'])} · код {s.code}
-                    </Small>
-                  </View>
-                  <Tag label={(ROLE_LABEL[s.myRole] ?? 'Модератор').toUpperCase()} color={s.myRole === 'owner' || s.myRole === 'trainer' ? colors.green : colors.blue} />
-                </View>
-                {s.members ? (
-                  <>
-                    <View style={{ flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.cardAlt }}>
-                      {seg.map(([n, c], i) => (n ? <View key={i} style={{ flex: n / total, backgroundColor: c }} /> : null))}
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                      <Small style={{ fontSize: 11 }} color={colors.green}>{s.counts.on_plan} по плану</Small>
-                      <Small style={{ fontSize: 11 }} color={colors.orange}>{s.counts.behind} отстают</Small>
-                      <Small style={{ fontSize: 11 }} color={colors.red}>{s.counts.no_reports} без отправок</Small>
-                      <Small style={{ fontSize: 11 }}>{s.counts.new} новых</Small>
-                    </View>
-                  </>
-                ) : (
-                  <Small style={{ fontSize: 12 }}>Участников пока нет</Small>
-                )}
-                <View style={{ borderTopWidth: 1, borderTopColor: colors.border }}>
-                  {s.pending ? (
-                    <RowLink
-                      title={`${s.pending} ${plural(s.pending, ['заявка', 'заявки', 'заявок'])} на вступление`}
-                      color={colors.orange}
-                      onPress={() => router.push('/requests')}
-                    />
-                  ) : null}
-                  <RowLink title="Участники" color={colors.blue} onPress={() => router.push({ pathname: '/mod/stream/[id]', params: { id: s.id } })} />
-                  <RowLink
-                    title="Настройки потока"
-                    subtitle="код, правила, разделы, порог шагов"
-                    onPress={() => router.push({ pathname: '/mod/stream-settings/[id]', params: { id: s.id } })}
-                  />
-                </View>
-              </Card>
-            );
-          })}
         </>
       ) : null}
     </Screen>
@@ -168,7 +134,7 @@ function SearchResults({ overview, query }: { overview: Overview; query: string 
       {streams.length === 0 ? <Small>Нет совпадений</Small> : null}
       {streams.map((s) => (
         <Card key={s.id} style={{ paddingVertical: 0 }}>
-          <RowLink title={s.name} subtitle={`код ${s.code}`} onPress={() => router.push({ pathname: '/mod/stream/[id]', params: { id: s.id } })} />
+          <RowLink title={s.name} subtitle={`код ${s.code}`} onPress={() => router.push({ pathname: '/mod/hub/[id]', params: { id: s.id } })} />
         </Card>
       ))}
     </>

@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 
 import { LoadState } from '@/components/mod-ui';
 import { api, ApiError } from '@/data/api';
-import { useQuery } from '@/data/mod';
+import { canRemove, Overview, useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
 import { StreamHorizon } from '@/data/types';
 import { plural } from '@/lib/date';
@@ -23,6 +23,9 @@ export default function HorizonsScreen() {
   const { data, error, loading, reload } = useQuery<Row[]>(`/v1/mod/streams/${id}/horizons`);
   const [turningOff, setTurningOff] = useState<Row | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
+  const overview = useQuery<Overview>('/v1/mod/overview');
+  const myRole = overview.data?.streams.find((s) => s.id === id)?.myRole;
+  const removable = !!myRole && canRemove(myRole);
 
   const call = async (method: string, path: string, body?: object) => {
     try {
@@ -47,7 +50,7 @@ export default function HorizonsScreen() {
       </View>
       <View style={[ui.row, { justifyContent: 'space-between' }]}>
         <Tag label={goalsLabel(h.goals)} color={h.goals ? colors.green : colors.textSecondary} />
-        {!h.base && !h.goals ? <LinkButton title="Удалить" color={colors.red} onPress={() => setDeleting(h)} /> : null}
+        {removable && !h.base && !h.goals ? <LinkButton title="Удалить" color={colors.red} onPress={() => setDeleting(h)} /> : null}
       </View>
     </Card>
   );

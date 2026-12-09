@@ -98,13 +98,28 @@ describe('Команда и роли', () => {
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/members`, helper.accessToken)).body.length, 1);
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}`, helper.accessToken)).body.myRole, 'moderator');
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/broadcasts`, helper.accessToken, { text: 'Привет' })).status, 200);
-    // напоминания и правила — да, программа потока — нет
+    // напоминания, правила и программа потока — да; удалять поток и создавать новые — нет
     assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { reminders: { morning: '08:30' } })).status, 200);
-    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { stepsThreshold: 7000 })).status, 403);
-    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { modules: { blog: true } })).status, 403);
-    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken, { off: true })).status, 403);
-    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken)).status, 403);
-    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, helper.accessToken, { norms: [] })).status, 403);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { stepsThreshold: 7000 })).status, 200);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { modules: { blog: true } })).status, 200);
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken, { off: true })).status, 200);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}/indicators/ldh`, helper.accessToken)).status, 200);
+    assert.equal((await call('DELETE', `/v1/mod/streams/${streamId}`, helper.accessToken, { confirmName: 'x' })).status, 403);
+    // нормативы: добавить и поменять — да, удалить — нет
+    const cur = (await call('GET', `/v1/mod/streams/${streamId}`, helper.accessToken)).body.norms as J[];
+    const keep = cur.map((n: J) => ({ id: n.id, name: n.name, unit: n.unit, norm: n.norm }));
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, helper.accessToken, { norms: [...keep, { name: 'Пресс', unit: 'раз', norm: 30 }] })).status, 200);
+    assert.equal((await call('PUT', `/v1/mod/streams/${streamId}/norms`, helper.accessToken, { norms: keep })).status, 403);
+    // календарь: добавить и поменять — да, удалить — нет
+    const ev = await call('POST', `/v1/mod/streams/${streamId}/calendar`, helper.accessToken, { kind: 'special', title: 'Встреча', startDate: '2030-01-10' });
+    assert.equal(ev.status, 200, JSON.stringify(ev.body));
+    assert.equal(ev.body.canEdit, true);
+    assert.equal(ev.body.canDelete, false);
+    const evId = ev.body.events.find((e: J) => e.title === 'Встреча').id;
+    assert.equal((await call('PUT', `/v1/mod/calendar/${evId}`, helper.accessToken, { kind: 'special', title: 'Встреча 2', startDate: '2030-01-10' })).status, 200);
+    assert.equal((await call('DELETE', `/v1/mod/calendar/${evId}`, helper.accessToken)).status, 403);
+    assert.equal((await call('DELETE', `/v1/mod/calendar/${evId}`, owner.accessToken)).status, 200);
+    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/archive`, helper.accessToken)).status, 403);
     assert.equal((await call('POST', '/v1/mod/streams', helper.accessToken, { name: 'Свой' })).status, 403);
     assert.equal((await call('GET', '/v1/mod/trainers', helper.accessToken)).status, 403);
     // модератор назначает модераторов, но не координаторов

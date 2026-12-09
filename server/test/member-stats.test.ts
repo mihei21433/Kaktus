@@ -71,4 +71,32 @@ describe('Досье: те же цифры, что у участника', () =>
     const me = await call('GET', '/v1/me/state', anna.accessToken);
     assert.equal(me.body.membership.joinedOn, addDays(today, -19));
   });
+
+  it('экран потока плитками: цифры по разделам видит вся команда, чужой — нет', async () => {
+    const trainer = await login('+77062000010');
+    await db.query(`update users set is_moderator = true, platform_role = 'trainer' where id = $1`, [trainer.userId]);
+    const s = await call('POST', '/v1/mod/streams', trainer.accessToken, { name: 'Хаб', requireApproval: false });
+    await call('POST', `/v1/mod/streams/${s.body.id}/team`, trainer.accessToken, { contact: '+77062000011' });
+    const mod = await login('+77062000011');
+    const anna = await login('+77062000012');
+    await call('POST', '/v1/me/consent', anna.accessToken, { version: 'v1' });
+    await call('POST', '/v1/me/join', anna.accessToken, { code: s.body.code });
+    await call('PUT', `/v1/me/statements/${today}`, anna.accessToken, { text: 'Сегодня бегу 5 км', kind: 'text' });
+    await db.query(`insert into calendar_events (stream_id, kind, title, start_date, end_date, time) values ($1, 'weekend', 'Weekend', $2, $2, '19:00')`, [s.body.id, addDays(today, 2)]);
+
+    const h = await call('GET', `/v1/mod/streams/${s.body.id}/hub`, mod.accessToken);
+    assert.equal(h.status, 200, JSON.stringify(h.body));
+    assert.equal(h.body.myRole, 'moderator');
+    assert.equal(h.body.members, 1);
+    assert.equal(h.body.day, 1);
+    assert.equal(h.body.statementsToday, 1);
+    assert.equal(h.body.awaitingReply, 1);
+    assert.equal(h.body.nextEvent.title, 'Weekend');
+    assert.equal(h.body.nextEvent.today, false);
+    assert.ok(h.body.goals > 0);
+    assert.deepEqual(h.body.blogWeek, { posts: 0, authors: 0 });
+    const outsider = await login('+77062000013');
+    await db.query(`update users set is_moderator = true where id = $1`, [outsider.userId]);
+    assert.notEqual((await call('GET', `/v1/mod/streams/${s.body.id}/hub`, outsider.accessToken)).status, 200);
+  });
 });

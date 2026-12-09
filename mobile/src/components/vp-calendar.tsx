@@ -548,7 +548,7 @@ export function CalendarScreen({ streamId, onBack }: { streamId?: string; onBack
         </View>
       ) : null}
 
-      <EventSheet event={open} canEdit={!!data?.canEdit} streamId={editStream} onClose={() => setOpen(null)} />
+      <EventSheet event={open} canEdit={!!data?.canEdit} canDelete={data?.canDelete ?? !!data?.canEdit} streamId={editStream} onClose={() => setOpen(null)} />
       <ActionSheet
         visible={!!dayMenu}
         title={dayMenu ? eventWhen({ startDate: dayMenu, endDate: dayMenu }) : undefined}
@@ -668,7 +668,7 @@ function ProgramDialog({ day, streamId, existing, onClose, onDone }: { day: stri
 }
 
 /** Подробности события снизу экрана. */
-function EventSheet({ event, canEdit, streamId, onClose }: { event: CalendarEvent | null; canEdit: boolean; streamId?: string; onClose: () => void }) {
+function EventSheet({ event, canEdit, canDelete, streamId, onClose }: { event: CalendarEvent | null; canEdit: boolean; canDelete: boolean; streamId?: string; onClose: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -716,7 +716,7 @@ function EventSheet({ event, canEdit, streamId, onClose }: { event: CalendarEven
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
                 {canEdit && streamId ? (
                   <>
-                    <Button title="Удалить" variant="secondary" style={{ flex: 1 }} onPress={() => setConfirm(true)} />
+                    {canDelete ? <Button title="Удалить" variant="secondary" style={{ flex: 1 }} onPress={() => setConfirm(true)} /> : null}
                     <Button
                       title="Изменить"
                       style={{ flex: 1 }}

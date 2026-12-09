@@ -122,13 +122,12 @@ describe('Глобальные цели потока', () => {
     const helper = await login('+77095000009');
     await call('POST', `/v1/mod/streams/${streamId}/team`, owner.accessToken, { contact: '+77095000009' });
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/goals`, helper.accessToken)).status, 200);
-    assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, helper.accessToken, { title: 'X', color: '#000000' })).status, 403);
-    const gid = (await call('GET', `/v1/mod/streams/${streamId}/goals`, owner.accessToken)).body.goals[0].id;
-    assert.equal((await call('PATCH', `/v1/mod/stream-goals/${gid}`, helper.accessToken, { enabled: false })).status, 403);
-    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { allowCustomGoals: false })).status, 403);
-    await db.query(`update stream_moderators set role = 'coordinator' where stream_id = $1 and user_id = $2`, [streamId, helper.userId]);
+    // модератор настраивает глобальные цели наравне с координатором
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, helper.accessToken, { title: 'X', color: '#000000' })).status, 200);
+    const gid = (await call('GET', `/v1/mod/streams/${streamId}/goals`, owner.accessToken)).body.goals[0].id;
     assert.equal((await call('PATCH', `/v1/mod/stream-goals/${gid}`, helper.accessToken, { enabled: false })).status, 200);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { allowCustomGoals: false })).status, 200);
+    assert.equal((await call('PATCH', `/v1/mod/streams/${streamId}`, helper.accessToken, { allowCustomGoals: true })).status, 200);
     assert.equal((await call('POST', `/v1/mod/streams/${streamId}/goals`, owner.accessToken, { title: 'X', color: 'red' })).status, 400);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Календарь мероприятий потока. У каждого потока свои даты; виды событий у всех одинаковые.
  * Участник видит календарь своего потока, команда — любого доступного ей потока.
- * Добавлять, менять и удалять события могут только тренер и владелец.
+ * Добавлять и менять события может вся команда потока, удалять — тренер и владелец.
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -41,7 +41,9 @@ async function events(db: Db, streamId: string) {
 
 async function view(db: Db, userId: string, streamId: string) {
   const [s] = await db.query<{ name: string }>('select name from streams where id = $1', [streamId]);
-  return { streamId, streamName: s?.name ?? '', canEdit: !!(await platformRole(db, userId)), events: await events(db, streamId) };
+  const platform = !!(await platformRole(db, userId));
+  const [team] = platform ? [{ ok: true }] : await db.query<{ ok: boolean }>('select true as ok from stream_moderators where stream_id = $1 and user_id = $2', [streamId, userId]);
+  return { streamId, streamName: s?.name ?? '', canEdit: platform || !!team, canDelete: platform, events: await events(db, streamId) };
 }
 
 function checkDates(b: z.infer<typeof zEvent>) {
@@ -66,8 +68,14 @@ export async function calendarRoutes(app: FastifyInstance, { db }: Deps) {
     return view(db, req.userId, id);
   });
 
+  /** Добавлять и менять события — вся команда потока. */
   async function requireEditor(userId: string, streamId: string) {
-    if (!(await platformRole(db, userId))) throw forbidden('Менять календарь могут тренер и владелец');
+    await requireStreamAccess(db, userId, streamId);
+  }
+
+  /** Удалять события — тренер и владелец. */
+  async function requireEventRemover(userId: string, streamId: string) {
+    if (!(await platformRole(db, userId))) throw forbidden('Удалить событие могут тренер и владелец');
     await requireStreamAccess(db, userId, streamId);
   }
 
@@ -109,7 +117,7 @@ export async function calendarRoutes(app: FastifyInstance, { db }: Deps) {
   app.delete('/mod/calendar/:eventId', async (req) => {
     const { eventId } = parse(z.object({ eventId: zId }), req.params);
     const streamId = await streamOf(eventId);
-    await requireEditor(req.userId, streamId);
+    await requireEventRemover(req.userId, streamId);
     await db.query('delete from calendar_events where id = $1', [eventId]);
     return view(db, req.userId, streamId);
   });

@@ -1,7 +1,7 @@
 /**
  * Календарь мероприятий потока. У каждого потока свои даты, виды событий у всех одинаковые.
  * Последняя загруженная версия хранится на телефоне — календарь открывается и без интернета.
- * Менять могут тренер и владелец (canEdit приходит с сервера).
+ * Добавлять и менять события может вся команда потока, удалять — тренер и владелец (canEdit и canDelete приходят с сервера).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from 'expo-router';
@@ -19,7 +19,7 @@ export type CalendarEvent = {
   time: string;
   description: string;
 };
-export type Calendar = { streamId: string; streamName: string; canEdit: boolean; events: CalendarEvent[] };
+export type Calendar = { streamId: string; streamName: string; canEdit: boolean; canDelete?: boolean; events: CalendarEvent[] };
 export type EventInput = Omit<CalendarEvent, 'id'>;
 
 /** Виды событий: подпись в клетке, полное название по умолчанию и цвет. */

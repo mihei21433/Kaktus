@@ -45,10 +45,15 @@ export async function requireOwner(q: Queryable, userId: string, streamId: strin
   return streamRole(q, userId, streamId);
 }
 
-/** Программа потока (сроки и цели, модули, нормативы, нормы анализов, шаблон) — тренер, координатор и владелец. Модератор только смотрит. */
+/** Программа потока (сроки и цели, модули, нормативы, нормы анализов, шаблон) — вся команда потока, модератор тоже (так решил владелец). */
 export async function requireProgramEditor(q: Queryable, userId: string, streamId: string): Promise<StreamRole> {
+  return streamRole(q, userId, streamId);
+}
+
+/** Удалять из программы потока (например, свой срок целей) — тренер, координатор и владелец. Модератор всё настраивает, но не удаляет. */
+export async function requireRemover(q: Queryable, userId: string, streamId: string): Promise<StreamRole> {
   const role = await streamRole(q, userId, streamId);
-  if (RANK[role] < RANK.coordinator) throw forbidden('Программу потока настраивают тренер и координатор');
+  if (RANK[role] < RANK.coordinator) throw forbidden('Удалять может тренер или координатор. Срок можно выключить');
   return role;
 }
 

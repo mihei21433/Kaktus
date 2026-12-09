@@ -33,11 +33,14 @@ export function FitnessNormsCard({
   norms,
   stepsThreshold,
   onSaved,
+  canRemove = true,
 }: {
   streamId: string;
   norms: FitnessNorm[];
   stepsThreshold: number;
   onSaved: () => Promise<void>;
+  /** Удалять сохранённые нормативы — тренер и координатор; модератор убирает только ещё не сохранённые строки */
+  canRemove?: boolean;
 }) {
   const { showError } = useApp();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -103,7 +106,7 @@ export function FitnessNormsCard({
               placeholderTextColor={colors.textMuted}
               style={[input, { flex: 1, minWidth: 0 }]}
             />
-            <LinkButton title="Удалить" color={colors.red} onPress={() => setRows(list.filter((_, j) => j !== i))} />
+            {canRemove || !r.id ? <LinkButton title="Удалить" color={colors.red} onPress={() => setRows(list.filter((_, j) => j !== i))} /> : null}
           </View>
           {isSteps(r.name) ? (
             <Small style={{ fontSize: 12 }} color={colors.red}>

@@ -199,9 +199,10 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
         `select count(*)::int as pending from memberships where stream_id = $1 and status = 'pending'`,
         [s.id],
       );
+      const write = (await attentionForStream(db, s, stats)).filter((i) => !i.contactedAt && i.reasons[0].level !== 'praise').length;
       totalMembers += members.length;
       attention += counts.behind + counts.no_reports;
-      out.push({ ...streamView(s), myRole: s.my_role, requireApproval: s.require_approval, members: members.length, pending, counts });
+      out.push({ ...streamView(s), myRole: s.my_role, requireApproval: s.require_approval, members: members.length, pending, counts, write });
     }
     return { streams: out, totals: { members: totalMembers, attention } };
   });
@@ -226,6 +227,74 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       requestedAt: r.requested_at,
       decidedAt: r.decided_at,
     }));
+  });
+
+  /** Экран потока плитками: день программы, кто как идёт и что сейчас требует действия в каждом разделе. */
+  app.get('/mod/streams/:id/hub', async (req) => {
+    await requireModerator(db, req.userId);
+    const { id } = parse(z.object({ id: zId }), req.params);
+    const myRole = await streamRole(db, req.userId, id);
+    const [s] = await db.query<StreamRow & { require_approval: boolean; makeover_start: string | null }>(
+      `${STREAM_SELECT.replace('from streams s', ', s.makeover_start::text as makeover_start from streams s')} where s.id = $1`,
+      [id],
+    );
+    if (!s) throw notFound('Поток не найден');
+    const today = todayIn(s.timezone);
+    const days = (a: string, b: string) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+    const members = (await streamMembers(id)).filter((m) => m.status === 'approved');
+    const stats = await memberStats(db, members, s);
+    const all = [...stats.values()];
+    const counts: Record<MemberLabel, number> = { on_plan: 0, behind: 0, no_reports: 0, new: 0 };
+    for (const st of all) counts[st.label]++;
+    const avg = (xs: (number | null)[]) => {
+      const v = xs.filter((x): x is number => x !== null);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    };
+    const ids = members.map((m) => m.id);
+    const write = (await attentionForStream(db, s, stats)).filter((i) => !i.contactedAt && i.reasons[0].level !== 'praise');
+    const [pending] = await db.query<{ n: number }>(`select count(*)::int as n from memberships where stream_id = $1 and status = 'pending'`, [id]);
+    const [awaiting] = await db.query<{ n: number }>(
+      `select count(*)::int as n from statements where membership_id = any($1) and date = $2 and reaction is null and reply is null`,
+      [ids, today],
+    );
+    const [meas] = await db.query<{ id: string; name: string; deadline: string }>(
+      `select id, name, deadline::text as deadline from measurements
+       where stream_id = $1 and closed_at is null and opens_on <= $2 order by deadline desc limit 1`,
+      [id, today],
+    );
+    const [submitted] = meas
+      ? await db.query<{ n: number }>('select count(distinct membership_id)::int as n from measurement_results where measurement_id = $1 and membership_id = any($2)', [meas.id, ids])
+      : [{ n: 0 }];
+    const [blog] = await db.query<{ n: number; authors: number }>(
+      `select count(*)::int as n, count(distinct g.user_id)::int as authors from ig_media g join memberships m on m.user_id = g.user_id
+       where m.id = any($1) and g.published_at >= now() - interval '7 days'`,
+      [ids],
+    );
+    const [event] = await db.query<{ title: string; start_date: string; end_date: string; time: string }>(
+      `select title, start_date::text as start_date, end_date::text as end_date, time from calendar_events
+       where stream_id = $1 and end_date >= $2 order by start_date, time limit 1`,
+      [id, today],
+    );
+    const [goals] = await db.query<{ n: number }>('select count(*)::int as n from stream_goals where stream_id = $1 and enabled', [id]);
+    return {
+      ...streamView(s),
+      myRole,
+      day: Math.min(s.duration_days, Math.max(1, days(today, s.start_date) + 1)),
+      members: members.length,
+      pending: pending.n,
+      counts,
+      taskRate: avg(all.map((x) => x.taskRate)),
+      avgSteps: avg(all.map((x) => x.avgSteps)),
+      statementsToday: all.filter((x) => x.today.statement).length,
+      awaitingReply: awaiting.n,
+      write: { count: write.length, names: write.slice(0, 3).map((i) => i.name.split(/\s+/)[0]) },
+      measurement: meas ? { name: meas.name, deadline: meas.deadline, missing: Math.max(0, members.length - submitted.n) } : null,
+      blogWeek: { posts: blog.n, authors: blog.authors },
+      nextEvent: event ? { title: event.title, startDate: event.start_date, endDate: event.end_date, time: event.time, today: event.start_date <= today } : null,
+      makeoverDay: s.makeover_start && s.makeover_start <= today ? days(today, s.makeover_start) + 1 : null,
+      makeoverStart: s.makeover_start,
+      goals: goals.n,
+    };
   });
 
   app.get('/mod/streams/:id', async (req) => {
@@ -612,7 +681,13 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
       }),
       req.body,
     );
-    await requireProgramEditor(db, req.userId, id);
+    const role = await requireProgramEditor(db, req.userId, id);
+    // Модератор добавляет и меняет нормативы, но не удаляет: все прежние должны остаться в списке
+    if (RANK[role] < RANK.coordinator) {
+      const [cur] = await db.query<{ norms: { id: string }[] | null }>('select norms from streams where id = $1', [id]);
+      const kept = new Set(b.norms.map((n) => n.id).filter(Boolean));
+      if ((cur?.norms ?? []).some((n) => !kept.has(n.id))) throw forbidden('Удалить норматив может тренер или координатор');
+    }
     if (b.norms.some((n) => /^шаг/i.test(n.name.trim()))) throw badRequest('steps_norm', 'Шаги уже есть в нормативах первой строкой — это порог шагов в день');
     // У старых нормативов сохраняем id — к нему привязаны уже внесённые результаты
     const seen = new Set<string>();
