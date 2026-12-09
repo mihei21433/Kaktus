@@ -23,7 +23,10 @@ export async function asc(method, path, body) {
   const text = await r.text();
   const j = text ? JSON.parse(text) : {};
   if (!r.ok) {
-    const e = new Error(`${method} ${path} → ${r.status}: ${(j.errors || []).map((x) => x.detail || x.title).join('; ')}`);
+    // у 409 Apple кладёт причины в meta.associatedErrors — без них непонятно, чего не хватает
+    const assoc = (j.errors || []).flatMap((x) => Object.values(x.meta?.associatedErrors || {}).flat());
+    const more = assoc.map((x) => `\n  — ${x.detail || x.title} (${x.code})`).join('');
+    const e = new Error(`${method} ${path} → ${r.status}: ${(j.errors || []).map((x) => x.detail || x.title).join('; ')}${more}`);
     e.status = r.status;
     e.body = j;
     throw e;
