@@ -90,8 +90,14 @@ try {
     advertising: false,
     parentalControls: false,
     ageAssurance: false,
+    // в «Блоге» участники потока видят ссылки на публикации друг друга — это контент пользователей,
+    // но только внутри закрытого потока под присмотром команды; переписки и соцсети нет
+    userGeneratedContent: true,
+    messagingAndChat: false,
+    socialMedia: false,
   };
-  const attrs = Object.fromEntries(Object.entries(want).filter(([k]) => k in ar.attributes));
+  const required = ['userGeneratedContent', 'messagingAndChat', 'socialMedia'];
+  const attrs = Object.fromEntries(Object.entries(want).filter(([k]) => k in ar.attributes || required.includes(k)));
   await asc('PATCH', `/v1/ageRatingDeclarations/${ar.id}`, { type: 'ageRatingDeclarations', id: ar.id, attributes: attrs });
   const after = (await asc('GET', `/v1/appInfos/${info.id}/ageRatingDeclaration`)).data.attributes;
   const open = Object.entries(after).filter(([, v]) => v === null).map(([k]) => k);
@@ -187,6 +193,7 @@ const notes =
     : '') +
   'Steps are read from Apple Health only after the user taps "Подключить шаги" (read-only, step count only). ' +
   'Make Over AI features send photos to OpenAI only after a separate explicit consent screen. ' +
+  'User content (statements, links to own Instagram posts in "Блог") is visible only inside a closed stream to its members and the program team, who moderate it. ' +
   'Account deletion: Профиль (Profile) → «Удалить аккаунт». Interface language: Russian.';
 const rdAttrs = {
   contactFirstName: beta.contactFirstName,
