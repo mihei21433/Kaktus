@@ -61,6 +61,7 @@ export default function ProfileScreen() {
       ) : null}
       <Card style={{ paddingVertical: 0 }}>
         <RowLink title="Документы и согласие" subtitle="соглашение, политика конфиденциальности" onPress={() => router.push('/consent-settings')} />
+        <RowLink title="Поддержка" subtitle="частые вопросы и связь с нами" onPress={() => router.push('/support')} />
       </Card>
       <Card style={{ paddingVertical: 0 }}>
         <RowLink

@@ -1,6 +1,7 @@
-# TestFlight для всей команды: внешняя группа «Команда» с общей ссылкой + отправка последней сборки на проверку Apple.
-# Запуск: Actions → «TestFlight для команды» → Run workflow. Можно запускать повторно — ничего не задваивает.
-name: TestFlight для команды
+# TestFlight и App Store. Запуск: Actions → «TestFlight и App Store» → Run workflow. Можно запускать повторно — ничего не задваивает.
+#   testflight — внешняя группа «Команда» с общей ссылкой + отправка последней сборки на проверку Apple;
+#   appstore   — страница в App Store (scripts/app-store.mjs): тексты, скриншоты, рейтинг, сборка; с submit — отправка на проверку.
+name: TestFlight и App Store
 
 on:
   workflow_dispatch:
@@ -9,10 +10,19 @@ on:
         description: 'Код потока для проверяющих Apple (поток «Проверка Apple», без одобрения заявок)'
         type: string
         default: ''
+      mode:
+        description: 'Что делать'
+        type: choice
+        options: [testflight, appstore]
+        default: testflight
+      submit:
+        description: 'App Store: отправить версию на проверку Apple'
+        type: boolean
+        default: false
 
 jobs:
   testflight:
-    name: TestFlight — группа «Команда»
+    name: ${{ inputs.mode == 'appstore' && 'App Store — страница приложения' || 'TestFlight — группа «Команда»' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -26,6 +36,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           REVIEW_CODE: ${{ inputs.review_code }}
+          SUBMIT: ${{ inputs.submit }}
         run: |
           export ASC_APP_ID=$(node -p "require('./mobile/eas.json').submit.production.ios.ascAppId")
-          node scripts/testflight-team.mjs
+          if [ "${{ inputs.mode }}" = appstore ]; then node scripts/app-store.mjs; else node scripts/testflight-team.mjs; fi
