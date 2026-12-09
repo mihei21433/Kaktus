@@ -95,12 +95,17 @@ try {
     userGeneratedContent: true,
     messagingAndChat: false,
     socialMedia: false,
+    datingAndRelationships: false,
+    sharedLocation: false,
+    socialMediaAgeRestricted: false,
   };
   const required = ['userGeneratedContent', 'messagingAndChat', 'socialMedia'];
   const attrs = Object.fromEntries(Object.entries(want).filter(([k]) => k in ar.attributes || required.includes(k)));
   await asc('PATCH', `/v1/ageRatingDeclarations/${ar.id}`, { type: 'ageRatingDeclarations', id: ar.id, attributes: attrs });
   const after = (await asc('GET', `/v1/appInfos/${info.id}/ageRatingDeclaration`)).data.attributes;
-  const open = Object.entries(after).filter(([, v]) => v === null).map(([k]) => k);
+  // необязательные: детская категория, корейский рейтинг, своя страница о возрасте
+  const optional = ['kidsAgeBand', 'gracRatingClassificationNumber', 'developerAgeRatingInfoUrl', 'koreaAgeRatingOverride', 'ageRatingOverride'];
+  const open = Object.entries(after).filter(([k, v]) => v === null && !optional.includes(k)).map(([k]) => k);
   log('Возрастной рейтинг заполнен' + (open.length ? `, без ответа: ${open.join(', ')}` : ''));
   if (open.length) todo.push(`возрастной рейтинг — ответить на вопросы: ${open.join(', ')}`);
 } catch (e) {
