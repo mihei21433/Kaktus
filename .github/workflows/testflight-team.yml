@@ -13,7 +13,7 @@ on:
       mode:
         description: 'Что делать'
         type: choice
-        options: [testflight, appstore]
+        options: [testflight, appstore, status]
         default: testflight
       submit:
         description: 'App Store: отправить версию на проверку Apple'
@@ -22,7 +22,7 @@ on:
 
 jobs:
   testflight:
-    name: ${{ inputs.mode == 'appstore' && 'App Store — страница приложения' || 'TestFlight — группа «Команда»' }}
+    name: ${{ inputs.mode == 'appstore' && 'App Store — страница приложения' || inputs.mode == 'status' && 'App Store — статус проверки' || 'TestFlight — группа «Команда»' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,4 +39,8 @@ jobs:
           SUBMIT: ${{ inputs.submit }}
         run: |
           export ASC_APP_ID=$(node -p "require('./mobile/eas.json').submit.production.ios.ascAppId")
-          if [ "${{ inputs.mode }}" = appstore ]; then node scripts/app-store.mjs; else node scripts/testflight-team.mjs; fi
+          case "${{ inputs.mode }}" in
+            appstore) node scripts/app-store.mjs ;;
+            status) node scripts/asc-status.mjs ;;
+            *) node scripts/testflight-team.mjs ;;
+          esac
