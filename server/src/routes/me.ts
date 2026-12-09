@@ -14,6 +14,7 @@ import { buildAnalyses, shortSummary } from '../analyses/service.js';
 import { currentMembership, loadStream } from '../membership.js';
 import { seedMemberGoals, STREAM_SELECT, StreamRow, streamView } from '../streams.js';
 import { stepsSourceLabel } from '../steps-source.js';
+import { todayIn } from '../lib/time.js';
 import { FEEDBACK_COLS, feedbackView, type FeedbackRow } from '../stats.js';
 
 const num = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
@@ -54,7 +55,7 @@ export async function buildState(q: Queryable, userId: string) {
       ? { version: u.consent_version, acceptedAt: u.consent_accepted_at, aiTransfer: u.ai_transfer }
       : null,
     membership: m && stream
-      ? { status: m.status, stream: streamView(stream), requestedAt: m.requested_at, checks: 0 }
+      ? { status: m.status, stream: streamView(stream), requestedAt: m.requested_at, joinedOn: todayIn(stream.timezone, m.decided_at ?? m.requested_at), checks: 0 }
       : { status: 'none', checks: 0 },
     profile: {
       name: u.name,

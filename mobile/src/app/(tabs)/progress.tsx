@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 
 import { useApp } from '@/data/store';
 import { formatDayMonth, formatNumber, plural } from '@/lib/date';
-import { avgSteps, dayStatus, DayStatus, lastDays, streak, taskRate } from '@/lib/progress';
+import { dayStatus, DayStatus, lastDays, streak, weekStats } from '@/lib/progress';
 import { Button, Card, RowLink, Screen, Small, Stat } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -19,10 +19,9 @@ export default function ProgressScreen() {
   const stream = state.membership.stream!;
   const days = lastDays(14);
   const s = streak(state);
-  const rate = taskRate(state, days);
-  const avg = avgSteps(state, days);
+  const { rate, avgSteps: avg } = weekStats(state);
   const max = Math.max(stream.stepsThreshold * 1.3, ...days.map((d) => state.steps[d] ?? 0));
-  const hasSteps = avg !== null;
+  const hasSteps = days.some((d) => typeof state.steps[d] === 'number');
 
   return (
     <Screen inTabs>
@@ -37,8 +36,8 @@ export default function ProgressScreen() {
       ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Stat label="Серия" value={`${s} ${plural(s, ['дн.', 'дн.', 'дн.'])}`} />
-        <Stat label="Задачи" value={rate === null ? '0%' : `${Math.round(rate * 100)}%`} />
-        <Stat label="Шаги в среднем" value={avg === null ? '—' : formatNumber(avg)} />
+        <Stat label="Задачи" value={rate === null ? '0%' : `${Math.round(rate * 100)}%`} sub="за 7 дней" />
+        <Stat label="Шаги в среднем" value={avg === null ? '—' : formatNumber(Math.round(avg))} sub="за 7 дней" />
       </View>
 
       <Card style={{ gap: 0, paddingVertical: 4 }}>

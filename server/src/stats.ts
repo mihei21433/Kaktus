@@ -27,6 +27,10 @@ export type DayView = {
 export type MemberStats = {
   label: MemberLabel;
   dayInStream: number;
+  /** День программы потока (как «День N из M» у участника) */
+  streamDay: number;
+  /** Дата вступления в поток (YYYY-MM-DD) */
+  joinedOn: string;
   today: { done: number; total: number; steps: number | null; statement: boolean };
   taskRate: number | null;
   avgSteps: number | null;
@@ -43,10 +47,26 @@ function diff(a: string, b: string) {
   return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
 }
 
+/** Сколько подряд активных дней (отмечена задача, заявление или шаги) идёт назад от `from` до `since` включительно. */
+async function olderStreak(q: Queryable, membershipId: string, from: string, since: string): Promise<number> {
+  const rows = await q.query<{ date: string }>(
+    `select distinct date::text as date from (
+       select c.date from task_completions c join tasks t on t.id = c.task_id where t.membership_id = $1 and c.done
+       union select date from statements where membership_id = $1
+       union select date from steps where membership_id = $1
+     ) a where date between $3 and $2`,
+    [membershipId, from, since],
+  );
+  const set = new Set(rows.map((r) => r.date));
+  let n = 0;
+  for (let d = from; d >= since && set.has(d); d = addDays(d, -1)) n++;
+  return n;
+}
+
 export async function memberStats(
   q: Queryable,
   members: { id: string; decided_at: Date | null; requested_at: Date }[],
-  stream: { timezone: string; steps_threshold: number },
+  stream: { timezone: string; steps_threshold: number; start_date: string; duration_days: number },
 ): Promise<Map<string, MemberStats>> {
   const result = new Map<string, MemberStats>();
   if (!members.length) return result;
@@ -117,12 +137,17 @@ export async function memberStats(
     const active = (d: DayView) => d.tasks.some((t) => t.done) || !!d.statement || d.steps !== null;
     const lastActive = days.find(active)?.date ?? null;
 
-    // Выполнение за прошедшие дни (до вчера), а в первый день — за сегодня
+    // «За 7 дней»: 7 полных дней до вчера; если в них нет задач (или шагов) — берём сегодня.
+    // Так же считает экран «Прогресс» у участника (mobile/src/lib/progress.ts), цифры совпадают.
     const window = days.filter((d) => d.date < today).slice(0, 7);
-    const rated = window.length ? window : days.slice(0, 1);
-    const total = rated.reduce((n, d) => n + d.tasks.length, 0);
+    const todayDays = days[0]?.date === today ? [days[0]] : [];
+    const count = (list: DayView[]) => list.reduce((n, d) => n + d.tasks.length, 0);
+    const rated = count(window) ? window : todayDays;
+    const total = count(rated);
     const doneN = rated.reduce((n, d) => n + d.tasks.filter((t) => t.done).length, 0);
     const taskRate = total ? doneN / total : null;
+    const stepsOf = (list: DayView[]) => list.map((d) => d.steps).filter((v): v is number => v !== null);
+    const weekSteps = stepsOf(window).length ? stepsOf(window) : stepsOf(todayDays);
 
     let label: MemberLabel;
     const silence = lastActive ? diff(today, lastActive) : dayInStream;
@@ -134,15 +159,23 @@ export async function memberStats(
 
     const stepVals = days.map((d) => d.steps).filter((v): v is number => v !== null);
     let streak = 0;
-    for (const d of days[0] && !active(days[0]) ? days.slice(1) : days) {
+    const streakDays = days[0] && !active(days[0]) ? days.slice(1) : days;
+    for (const d of streakDays) {
       if (!active(d)) break;
       streak++;
+    }
+    // Серия упёрлась в край загруженной истории — досчитываем по более ранним дням
+    const oldest = streakDays[streakDays.length - 1]?.date;
+    if (streak && streak === streakDays.length && oldest && oldest > joined && days.length === HISTORY_DAYS) {
+      streak += await olderStreak(q, m.id, addDays(oldest, -1), joined);
     }
     const todayView = days[0]?.date === today ? days[0] : undefined;
 
     result.set(m.id, {
       label,
       dayInStream,
+      streamDay: Math.min(stream.duration_days, Math.max(1, diff(today, stream.start_date) + 1)),
+      joinedOn: joined,
       today: {
         done: todayView?.tasks.filter((t) => t.done).length ?? 0,
         total: todayView?.tasks.length ?? 0,
@@ -150,7 +183,7 @@ export async function memberStats(
         statement: !!todayView?.statement,
       },
       taskRate,
-      avgSteps: stepVals.length ? Math.round(stepVals.reduce((a, b) => a + b, 0) / stepVals.length) : null,
+      avgSteps: weekSteps.length ? Math.round(weekSteps.reduce((a, b) => a + b, 0) / weekSteps.length) : null,
       stepsBelow: stepVals.filter((v) => v < stream.steps_threshold).length,
       statementsSent: days.filter((d) => d.statement).length,
       statementDays: days.length,

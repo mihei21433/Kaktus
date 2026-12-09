@@ -7,13 +7,14 @@ import { FeedbackEditor } from '@/components/statement-feedback';
 import { VoicePlayer } from '@/components/voice-player';
 import { DISCLAIMER, IndexCard, IndicatorRow, SummaryTiles } from '@/components/analyses-ui';
 import { type Analyses, errorText, latestWithValues, openBlank } from '@/data/analyses';
+import { type MemberBlog } from '@/data/blog';
 import { api, ApiError } from '@/data/api';
 import { DayView, Dossier, useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
 import { streamHorizons } from '@/data/types';
 import { mmss } from '@/lib/audio';
 import { formatDayMonth, formatNumber, formatTime, plural } from '@/lib/date';
-import { ActionSheet, Button, Caption, Card, Chip, ConfirmDialog, Header, Ionicons, ProgressBar, Screen, Small, Stat, Tag, ui } from '@/ui';
+import { ActionSheet, Button, Caption, Card, Chip, ConfirmDialog, Header, Ionicons, ProgressBar, RowLink, Screen, Small, Stat, Tag, ui } from '@/ui';
 import { colors, font } from '@/theme';
 import { CodeDialog } from '@/components/code-box';
 import { MakeoverTab } from '@/components/makeover-mod';
@@ -85,7 +86,8 @@ export default function DossierScreen() {
                 <LabelTag label={data.stats.label} blocked={data.member.blocked} />
               </View>
               <Small style={{ fontSize: 12 }}>
-                {data.stats.dayInStream === 1 ? 'вступил(а) сегодня' : `в потоке ${data.stats.dayInStream} ${plural(data.stats.dayInStream, ['день', 'дня', 'дней'])}`}
+                {`День ${data.stats.streamDay} из ${data.stream.durationDays} · `}
+                {data.stats.dayInStream === 1 ? 'вступил(а) сегодня' : `вступил(а) ${formatDayMonth(data.stats.joinedOn)}`}
                 {data.member.contact ? ` · ${data.member.contact}` : ''}
               </Small>
             </View>
@@ -96,7 +98,7 @@ export default function DossierScreen() {
             ))}
           </ScrollView>
 
-          {tab === 'overview' ? <OverviewTab d={data} /> : null}
+          {tab === 'overview' ? <OverviewTab d={data} memberId={id} /> : null}
           {tab === 'tasks' ? <TasksTab d={data} onAssign={data.member.blocked ? undefined : assign} /> : null}
           {tab === 'goals' ? <GoalsTab d={data} /> : null}
           {tab === 'steps' ? <StepsTab d={data} /> : null}
@@ -160,15 +162,16 @@ export default function DossierScreen() {
   );
 }
 
-function OverviewTab({ d }: { d: Dossier }) {
+function OverviewTab({ d, memberId }: { d: Dossier; memberId: string }) {
   const s = d.stats;
   return (
     <>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Stat label="Задачи" value={pct(s.taskRate)} />
-        <Stat label="Заявления" value={`${s.statementsSent}/${s.statementDays}`} sub="за период" />
-        <Stat label="Шаги в среднем" value={s.avgSteps === null ? '—' : `${(s.avgSteps / 1000).toFixed(1)} тыс.`} />
+        <Stat label="Задачи" value={pct(s.taskRate)} sub="за 7 дней" />
+        <Stat label="Заявления" value={`${s.statementsSent}/${s.statementDays}`} sub={`за ${s.statementDays} ${plural(s.statementDays, ['день', 'дня', 'дней'])}`} />
+        <Stat label="Шаги в среднем" value={s.avgSteps === null ? '—' : formatNumber(s.avgSteps)} sub="за 7 дней" />
       </View>
+      {d.stream.modules.blog ? <BlogRow memberId={memberId} name={d.member.name} /> : null}
       <Card style={{ gap: 10 }}>
         <Text style={font.title}>Цели и сроки</Text>
         {d.interim.length === 0 ? (
@@ -210,6 +213,19 @@ function OverviewTab({ d }: { d: Dossier }) {
         </Card>
       ) : null}
     </>
+  );
+}
+
+/** Блог участника за неделю — со ссылкой на его публикации. */
+function BlogRow({ memberId, name }: { memberId: string; name: string }) {
+  const { data } = useQuery<MemberBlog>(`/v1/mod/members/${memberId}/blog?period=week`);
+  const subtitle = data
+    ? `за неделю: рилсы ${data.counts.reels}, посты ${data.counts.posts}${data.supportRate === null ? '' : ` · поддержка коллег ${Math.round(data.supportRate * 100)} %`}`
+    : 'загрузка…';
+  return (
+    <Card style={{ paddingVertical: 0 }}>
+      <RowLink title="Личный блог" subtitle={subtitle} onPress={() => router.push({ pathname: '/mod/blog-member/[id]', params: { id: memberId, name } })} />
+    </Card>
   );
 }
 

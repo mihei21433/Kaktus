@@ -68,10 +68,12 @@ export type DayView = {
 
 export type Dossier = {
   member: { id: string; name: string; contact: string | null; avatarUrl?: string | null; about: string; contract: string; blocked: boolean; status: string };
-  stream: { id: string; name: string; stepsThreshold: number; modules: Stream['modules']; horizons?: StreamHorizon[] };
+  stream: { id: string; name: string; stepsThreshold: number; durationDays: number; modules: Stream['modules']; horizons?: StreamHorizon[] };
   stats: {
     label: MemberLabel;
     dayInStream: number;
+    streamDay: number;
+    joinedOn: string;
     taskRate: number | null;
     avgSteps: number | null;
     stepsBelow: number;

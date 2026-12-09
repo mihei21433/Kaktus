@@ -49,6 +49,8 @@ export type Membership = {
   status: MembershipStatus;
   stream?: Stream;
   requestedAt?: string;
+  /** Дата вступления в поток (YYYY-MM-DD, по часовому поясу потока) — с неё считает и досье команды */
+  joinedOn?: string;
   checks: number;
 };
 
