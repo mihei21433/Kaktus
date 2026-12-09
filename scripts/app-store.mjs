@@ -230,7 +230,8 @@ if (SUBMIT) {
   const sub =
     open ||
     (await asc('POST', '/v1/reviewSubmissions', { type: 'reviewSubmissions', attributes: { platform: 'IOS' }, relationships: { app: { data: { type: 'apps', id: APP_ID } } } })).data;
-  if (!open)
+  const items = open ? (await asc('GET', `/v1/reviewSubmissions/${sub.id}/items`)).data : [];
+  if (!items.length)
     await asc('POST', '/v1/reviewSubmissionItems', {
       type: 'reviewSubmissionItems',
       relationships: {
