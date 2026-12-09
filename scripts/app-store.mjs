@@ -39,7 +39,7 @@ await asc('PATCH', `/v1/appInfos/${info.id}`, {
 log(`Категории: ${meta.primaryCategory}, ${meta.secondaryCategory}`);
 
 const infoLocs = (await asc('GET', `/v1/appInfos/${info.id}/appInfoLocalizations`)).data;
-log(`Языки страницы: ${infoLocs.map((l) => l.attributes.locale).join(', ')}`);
+log(`Языки страницы: ${infoLocs.map((l) => `${l.attributes.locale} «${l.attributes.name}»`).join(', ')}`);
 const infoAttrs = { name: meta.name, subtitle: meta.subtitle, privacyPolicyUrl: meta.privacyPolicyUrl };
 if (!infoLocs.some((l) => l.attributes.locale === meta.locale))
   infoLocs.push(
@@ -53,8 +53,14 @@ if (!infoLocs.some((l) => l.attributes.locale === meta.locale))
   );
 for (const l of infoLocs) {
   // имя на других языках не трогаем — оно могло быть задано при создании приложения
-  const attrs = l.attributes.locale === meta.locale ? infoAttrs : { subtitle: meta.subtitle, privacyPolicyUrl: meta.privacyPolicyUrl };
+  const attrs = { subtitle: meta.subtitle, privacyPolicyUrl: meta.privacyPolicyUrl };
   await asc('PATCH', `/v1/appInfoLocalizations/${l.id}`, { type: 'appInfoLocalizations', id: l.id, attributes: attrs });
+  if (l.attributes.locale === meta.locale && l.attributes.name !== meta.name)
+    await asc('PATCH', `/v1/appInfoLocalizations/${l.id}`, { type: 'appInfoLocalizations', id: l.id, attributes: { name: meta.name } }).catch((e) => {
+      if (e.status !== 409) throw e;
+      log(`::warning::Название «${meta.name}» в App Store занято — остаётся «${l.attributes.name}»`);
+      todo.push(`название «${meta.name}» занято — выбрать другое (mobile/store/app-store.json → name)`);
+    });
 }
 
 // 3. Права на контент: всё своё
