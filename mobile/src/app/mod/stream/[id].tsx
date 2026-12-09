@@ -5,9 +5,9 @@ import { Pressable, Text, View } from 'react-native';
 import { Avatar, LabelTag, LoadState } from '@/components/mod-ui';
 import { AttentionSummary } from '@/components/attention';
 import { Attention, MemberLabel, MemberRow, useQuery } from '@/data/mod';
-import { ratingOn, Stream } from '@/data/types';
+import { Stream } from '@/data/types';
 import { formatNumber } from '@/lib/date';
-import { Button, Card, Chip, Header, RowLink, Screen, Small, ui } from '@/ui';
+import { Button, Card, Chip, Header, Screen, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
 type Filter = 'all' | MemberLabel;
@@ -32,7 +32,7 @@ export default function StreamMembersScreen() {
 
   return (
     <Screen
-      header={<Header title={stream.data?.name ?? 'Поток'} onBack={() => router.back()} />}
+      header={<Header title={stream.data ? `Участники · ${stream.data.name}` : 'Участники'} onBack={() => router.back()} />}
       footer={
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button title="Рассылка" variant="blue" style={{ flex: 1 }} onPress={() => router.push('/broadcasts')} />
@@ -45,22 +45,6 @@ export default function StreamMembersScreen() {
         </View>
       }>
       <AttentionSummary data={attention.data} streamId={id} />
-      <Card style={{ paddingVertical: 0 }}>
-        <RowLink title="Календарь потока" subtitle="встречи, уикенды, дни бадди" onPress={() => router.push({ pathname: '/mod/calendar/[id]', params: { id } })} />
-      </Card>
-      <Card style={{ paddingVertical: 0 }}>
-        <RowLink title="Make Over" subtitle="фото «до и после», цветотипы, план WOW 14" onPress={() => router.push({ pathname: '/mod/makeover/[id]', params: { id } })} />
-      </Card>
-      {stream.data?.modules.blog ? (
-        <Card style={{ paddingVertical: 0 }}>
-          <RowLink title="Блог потока" subtitle="рилсы, посты, кто поддерживает коллег" onPress={() => router.push({ pathname: '/mod/blog/[id]', params: { id } })} />
-        </Card>
-      ) : null}
-      {ratingOn(stream.data) ? (
-        <Card style={{ paddingVertical: 0 }}>
-          <RowLink title="Рейтинг шагов" subtitle="топ недели — кого похвалить" onPress={() => router.push({ pathname: '/rating', params: { streamId: id } })} />
-        </Card>
-      ) : null}
       <View style={ui.wrap}>
         {FILTERS.map((f) => (
           <Chip key={f.value} label={`${f.label} · ${count(f.value)}`} color={colors.text} selected={filter === f.value} onPress={() => setFilter(f.value)} />
