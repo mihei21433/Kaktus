@@ -16,6 +16,8 @@ docs/     инструкции
 - **На настоящем сервере в Казахстане** — [docs/deploy.md](docs/deploy.md).
 - **Обновить приложение без нового APK** — [docs/updates.md](docs/updates.md).
 - **iPhone** — веб-версия и TestFlight: [docs/ios.md](docs/ios.md).
+- **Что где лежит и что сделано** — [docs/устройство.md](docs/устройство.md), [docs/журнал.md](docs/журнал.md);
+  копия проекта на компьютере — [docs/компьютер.md](docs/компьютер.md).
 - **Пилот с настоящими участниками** — [docs/pilot.md](docs/pilot.md): сервер, сборка
   приложения для Android и iPhone, пуш-уведомления, первый поток.
 

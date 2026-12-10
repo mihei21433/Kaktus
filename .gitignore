@@ -12,3 +12,6 @@ deploy/.failed
 deploy/.web-deployed
 deploy/web/
 backups/
+
+# журнал обновления папки на компьютере (scripts/update-kaktus.bat)
+update-log.txt
