@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { requireModerator, requireStreamAccess } from '../access.js';
 import { manualPublishedAt, memberBlog, parseInstagramLink, type Period, periodStart, streamBlog, teamFeed } from '../blog.js';
 import type { Deps } from '../context.js';
-import { IgError } from '../instagram/client.js';
+import { IgError, NEVER } from '../instagram/client.js';
 import { sealToken, syncAccount } from '../instagram/sync.js';
 import { ApiError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { parse, zId } from '../lib/validate.js';
@@ -29,12 +29,14 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
   /* ---------- Участник: подключение ---------- */
 
   app.get('/me/instagram', async (req) => {
-    const [a] = await db.query<{ username: string; account_type: string | null; last_sync_at: Date | null; last_error: string | null; connected_at: Date }>(
-      'select username, account_type, last_sync_at, last_error, connected_at from instagram_accounts where user_id = $1',
+    const [a] = await db.query<{ username: string; followers_count: number | null; last_sync_at: Date | null; last_error: string | null; connected_at: Date }>(
+      'select username, followers_count, last_sync_at, last_error, connected_at from instagram_accounts where user_id = $1',
       [req.userId],
     );
     return {
       configured: ig.configured,
+      login: ig.login,
+      followers: a?.followers_count ?? null,
       connected: !!a,
       username: a?.username ?? null,
       lastSyncAt: a?.last_sync_at ?? null,
@@ -55,6 +57,7 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
   app.post('/me/instagram/disconnect', async (req) => {
     await db.tx(async (q) => {
       await q.query("delete from ig_media where user_id = $1 and source = 'instagram'", [req.userId]);
+      await q.query('delete from ig_followers where user_id = $1', [req.userId]);
       await q.query('delete from instagram_accounts where user_id = $1', [req.userId]);
     });
     return { ok: true };
@@ -85,12 +88,13 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
    */
   app.post('/me/blog/media', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req) => {
     const b = parse(
-      z.object({ url: z.string().min(5).max(500), kind: z.enum(['reel', 'post']).optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+      z.object({ url: z.string().min(5).max(500), kind: z.enum(['reel', 'post', 'story']).optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
       req.body,
     );
     const { stream } = await requireBlog(req.userId);
     const link = parseInstagramLink(b.url);
-    if (!link) throw badRequest('bad_link', 'Это не ссылка на рилс или пост Instagram. В Instagram: «Поделиться» → «Копировать ссылку»');
+    if (!link) throw badRequest('bad_link', 'Это не ссылка на рилс, пост или сторис Instagram. В Instagram: «Поделиться» → «Копировать ссылку»');
+    const kind = link.kind === 'story' || b.kind === 'story' || !b.kind ? link.kind : b.kind;
     const at = manualPublishedAt(b.date, stream.timezone);
     if (!at) throw badRequest('bad_date', 'Дата — сегодня или не раньше чем 7 дней назад');
     const id = `m_${link.code}`;
@@ -103,11 +107,11 @@ export async function blogRoutes(app: FastifyInstance, { db, cfg, ig }: Deps) {
     await db.query(`insert into ig_media (id, user_id, kind, permalink, published_at, source) values ($1, $2, $3, $4, $5, 'manual')`, [
       id,
       req.userId,
-      b.kind ?? link.kind,
+      kind,
       link.permalink,
       at,
     ]);
-    return { id, kind: b.kind ?? link.kind, permalink: link.permalink, publishedAt: at };
+    return { id, kind, permalink: link.permalink, publishedAt: at };
   });
 
   /** Убрать свою публикацию, добавленную по ссылке (вместе с отметками коллег). */
@@ -186,29 +190,43 @@ export async function instagramPublicRoutes(app: FastifyInstance, { db, cfg, ig 
     if (p.error || !p.code) return reply.redirect(back(ret, { ig: 'error', reason: p.error_reason === 'user_denied' ? 'denied' : 'failed' }));
     try {
       const t = await ig.exchangeCode(String(p.code));
-      const me = await ig.me(t.token);
+      const me = await ig.me(t.token, t.igUserId);
       const [taken] = await db.query<{ user_id: string }>('select user_id from instagram_accounts where ig_user_id = $1', [me.user_id]);
       if (taken && taken.user_id !== userId) return reply.redirect(back(ret, { ig: 'error', reason: 'taken' }));
       await db.query(
-        `insert into instagram_accounts (user_id, ig_user_id, username, account_type, token_enc, token_expires_at)
-         values ($1, $2, $3, $4, $5, $6)
+        `insert into instagram_accounts (user_id, ig_user_id, username, account_type, token_enc, token_expires_at, login, fb_user_id, followers_count)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict (user_id) do update set ig_user_id = excluded.ig_user_id, username = excluded.username, account_type = excluded.account_type,
-           token_enc = excluded.token_enc, token_expires_at = excluded.token_expires_at, connected_at = now(), last_error = null, last_sync_at = null`,
-        [userId, me.user_id, me.username, me.account_type ?? null, sealToken(cfg.jwtSecret, t.token), new Date(Date.now() + t.expiresIn * 1000)],
+           token_enc = excluded.token_enc, token_expires_at = excluded.token_expires_at, login = excluded.login, fb_user_id = excluded.fb_user_id,
+           followers_count = excluded.followers_count, connected_at = now(), last_error = null, last_sync_at = null`,
+        [
+          userId,
+          me.user_id,
+          me.username,
+          me.account_type ?? null,
+          sealToken(cfg.jwtSecret, t.token),
+          t.expiresIn ? new Date(Date.now() + t.expiresIn * 1000) : NEVER,
+          ig.login,
+          t.fbUserId ?? null,
+          me.followers_count ?? null,
+        ],
       );
       void syncAccount(db, ig, cfg.jwtSecret, userId).catch(() => {});
       return reply.redirect(back(ret, { ig: 'ok' }));
     } catch (e) {
       req.log.warn({ err: e instanceof IgError ? e.message : String(e) }, 'instagram connect failed');
-      return reply.redirect(back(ret, { ig: 'error', reason: 'failed' }));
+      return reply.redirect(back(ret, { ig: 'error', reason: e instanceof IgError && e.code === 'no_instagram' ? 'noig' : 'failed' }));
     }
   });
 
-  async function forgetIgUser(igUserId: string) {
-    const [a] = await db.query<{ user_id: string }>('select user_id from instagram_accounts where ig_user_id = $1', [igUserId]);
-    if (!a) return;
-    await db.query("delete from ig_media where user_id = $1 and source = 'instagram'", [a.user_id]);
-    await db.query('delete from instagram_accounts where user_id = $1', [a.user_id]);
+  /** По ID из запроса Meta: ID Instagram (вход через Instagram) или ID в Facebook (вход через Facebook). */
+  async function forgetIgUser(metaUserId: string) {
+    const rows = await db.query<{ user_id: string }>('select user_id from instagram_accounts where ig_user_id = $1 or fb_user_id = $1', [metaUserId]);
+    for (const a of rows) {
+      await db.query("delete from ig_media where user_id = $1 and source = 'instagram'", [a.user_id]);
+      await db.query('delete from ig_followers where user_id = $1', [a.user_id]);
+      await db.query('delete from instagram_accounts where user_id = $1', [a.user_id]);
+    }
   }
 
   const signed = (body: unknown) => {

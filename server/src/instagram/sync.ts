@@ -1,7 +1,8 @@
 /**
- * Синхронизация Instagram: раз в 30 минут для каждого подключённого — новые рилсы и посты,
- * комментарии под публикациями последних 14 дней; комментарии людей из своего потока засчитываются как поддержка.
- * Ключи доступа продлеваются сами, пока не истекли.
+ * Синхронизация Instagram: раз в 30 минут для каждого подключённого — подписчики, новые рилсы и посты,
+ * живые сторис (с просмотрами), комментарии под публикациями последних 14 дней;
+ * комментарии людей из своего потока засчитываются как поддержка.
+ * Ключи входа через Instagram продлеваются сами; ключ входа через Facebook бессрочный.
  */
 import type { Db, Queryable } from '../db/index.js';
 import { open, seal } from '../lib/secretbox.js';
@@ -31,16 +32,16 @@ async function teamByUsername(q: Queryable, ownerId: string): Promise<Map<string
   return new Map(rows.map((r) => [r.username, r.user_id]));
 }
 
-export async function syncAccount(db: Db, ig: InstagramClient, secret: string, userId: string): Promise<{ media: number; comments: number }> {
-  const [acc] = await db.query<{ token_enc: string; token_expires_at: Date; connected_at: Date }>(
-    'select token_enc, token_expires_at, connected_at from instagram_accounts where user_id = $1',
+export async function syncAccount(db: Db, ig: InstagramClient, secret: string, userId: string): Promise<{ media: number; comments: number; stories: number }> {
+  const [acc] = await db.query<{ token_enc: string; token_expires_at: Date; connected_at: Date; ig_user_id: string; username: string }>(
+    'select token_enc, token_expires_at, connected_at, ig_user_id, username from instagram_accounts where user_id = $1',
     [userId],
   );
-  if (!acc) return { media: 0, comments: 0 };
+  if (!acc) return { media: 0, comments: 0, stories: 0 };
   try {
     let token = openToken(secret, acc.token_enc);
     // Продлеваем заранее: за 10 дней до конца (Meta разрешает продлевать ключ старше суток)
-    if (acc.token_expires_at.getTime() - Date.now() < 10 * 864e5 && Date.now() - acc.connected_at.getTime() > 864e5) {
+    if (ig.canRefresh && acc.token_expires_at.getTime() - Date.now() < 10 * 864e5 && Date.now() - acc.connected_at.getTime() > 864e5) {
       const r = await ig.refresh(token);
       token = r.token;
       await db.query('update instagram_accounts set token_enc = $2, token_expires_at = $3 where user_id = $1', [
@@ -49,14 +50,41 @@ export async function syncAccount(db: Db, ig: InstagramClient, secret: string, u
         new Date(Date.now() + r.expiresIn * 1000),
       ]);
     }
-    const media = (await ig.media(token, new Date(Date.now() - HISTORY_DAYS * 864e5))).filter((m) => mediaKind(m));
+    const igId = acc.ig_user_id;
+    // Профиль: ник мог смениться; подписчики — сегодняшняя точка
+    const me = await ig.me(token, igId);
+    await db.query('update instagram_accounts set username = $2, followers_count = coalesce($3, followers_count) where user_id = $1', [
+      userId,
+      me.username || acc.username,
+      me.followers_count ?? null,
+    ]);
+    if (me.followers_count != null) {
+      await db.query(
+        `insert into ig_followers (user_id, day, followers) values ($1, (now() at time zone 'Asia/Almaty')::date, $2)
+         on conflict (user_id, day) do update set followers = excluded.followers`,
+        [userId, me.followers_count],
+      );
+    }
+    const media = (await ig.media(token, new Date(Date.now() - HISTORY_DAYS * 864e5), igId)).filter((m) => mediaKind(m));
     for (const m of media) {
       await db.query(
         `insert into ig_media (id, user_id, kind, permalink, published_at, like_count, comments_count)
          values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (id) do update set permalink = excluded.permalink, like_count = excluded.like_count,
            comments_count = excluded.comments_count, synced_at = now()`,
-        [m.id, userId, mediaKind(m), m.permalink, new Date(m.timestamp), m.like_count ?? null, m.comments_count ?? null],
+        [m.id, userId, mediaKind(m), m.permalink ?? '', new Date(m.timestamp), m.like_count ?? null, m.comments_count ?? null],
+      );
+    }
+    // Сторис видны 24 часа: забираем, пока живы, и обновляем просмотры
+    const stories = await ig.stories(token, igId);
+    for (const st of stories) {
+      const ins = await ig.storyInsights(token, st.id);
+      await db.query(
+        `insert into ig_media (id, user_id, kind, permalink, published_at, views, replies)
+         values ($1, $2, 'story', $3, $4, $5, $6)
+         on conflict (id) do update set views = coalesce(excluded.views, ig_media.views),
+           replies = coalesce(excluded.replies, ig_media.replies), synced_at = now()`,
+        [st.id, userId, st.permalink || `https://www.instagram.com/stories/${me.username || acc.username}/${st.id}/`, new Date(st.timestamp), ins.views ?? null, ins.replies ?? null],
       );
     }
     // Комментарии команды под свежими публикациями
@@ -78,14 +106,14 @@ export async function syncAccount(db: Db, ig: InstagramClient, secret: string, u
       }
     }
     await db.query('update instagram_accounts set last_sync_at = now(), last_error = null where user_id = $1', [userId]);
-    return { media: media.length, comments: found };
+    return { media: media.length, comments: found, stories: stories.length };
   } catch (e) {
     const reconnect = e instanceof IgError && e.tokenInvalid;
     await db.query('update instagram_accounts set last_sync_at = now(), last_error = $2 where user_id = $1', [
       userId,
       reconnect ? 'reconnect' : String((e as Error).message).slice(0, 300),
     ]);
-    return { media: 0, comments: 0 };
+    return { media: 0, comments: 0, stories: 0 };
   }
 }
 

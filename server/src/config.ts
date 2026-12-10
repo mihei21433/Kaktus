@@ -38,8 +38,15 @@ export function loadConfig(overrides: Partial<Record<string, string>> = {}) {
     devReturnCodes: devCodes === 'true',
     /** Адрес веб-версии: ссылки-приглашения и QR-коды ведут сюда */
     appUrl: (get('APP_URL') ?? 'https://app.vectorfamily.kz').replace(/\/$/, ''),
-    /** Instagram (Meta, «Instagram API with Instagram Login»): без ID и секрета раздел «Блог» показывает «не настроен» */
+    /**
+     * Instagram (Meta). Вход через Facebook (единый вход): INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET и INSTAGRAM_CONFIG_ID.
+     * Без них «Подключить Instagram» не показывается, «Блог» работает по ссылкам.
+     */
     instagram: {
+      login: (get('INSTAGRAM_LOGIN') as 'facebook' | 'instagram' | undefined) || undefined,
+      configId: get('INSTAGRAM_CONFIG_ID') ?? '',
+      graphBase: get('INSTAGRAM_GRAPH_BASE') || undefined,
+      dialogBase: get('INSTAGRAM_DIALOG_BASE') || undefined,
       appId: get('INSTAGRAM_APP_ID') ?? '',
       appSecret: get('INSTAGRAM_APP_SECRET') ?? '',
       redirectUri: get('INSTAGRAM_REDIRECT_URI') ?? 'https://api.vectorfamily.kz/v1/instagram/callback',

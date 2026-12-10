@@ -51,8 +51,11 @@ async function fakeInstagram(input: string | URL | Request, init?: RequestInit):
   const token = url.searchParams.get('access_token') ?? '';
   const who = token.replace('long-', '');
   if (!accounts[who]) return json({ error: { message: 'Invalid OAuth access token', type: 'OAuthException', code: 190 } }, 400);
-  if (url.pathname.endsWith('/me')) return json({ user_id: accounts[who].id, username: accounts[who].username, account_type: 'MEDIA_CREATOR' });
+  if (url.pathname.endsWith('/me')) return json({ user_id: accounts[who].id, username: accounts[who].username, account_type: 'MEDIA_CREATOR', followers_count: 500 });
   if (url.pathname.endsWith('/me/media')) return json({ data: mediaOf[who] });
+  if (url.pathname.endsWith('/me/stories'))
+    return json({ data: who === 'anna' ? [{ id: '9501', media_type: 'IMAGE', media_product_type: 'STORY', permalink: 'https://www.instagram.com/stories/anna.ivanova/9501/', timestamp: ago(1 / 1440) }] : [] });
+  if (url.pathname.endsWith('/9501/insights')) return json({ data: [{ name: 'views', values: [{ value: 120 }] }, { name: 'replies', values: [{ value: 2 }] }] });
   const m = url.pathname.match(/\/(\d+)\/comments$/);
   if (m) return json({ data: commentsOf[m[1]] ?? [] });
   return json({ error: { message: 'not found' } }, 404);
@@ -142,13 +145,17 @@ describe('Блог', () => {
     assert.equal(r.status, 409); // тренер не в потоке
   });
 
-  it('синхронизация: рилсы и посты (без сторис и старых), комментарии команды', async () => {
+  it('синхронизация: рилсы и посты (без старых), сторис с просмотрами, подписчики, комментарии команды', async () => {
     await db.query('update instagram_accounts set last_sync_at = null');
     const ig = new InstagramClient(cfg.instagram, fakeInstagram);
     assert.equal(await runInstagramSync(db, ig, cfg.jwtSecret), 3);
     const blog = await call('GET', '/v1/me/blog?period=week', p.anna.accessToken);
     assert.equal(blog.status, 200, JSON.stringify(blog.body));
-    assert.deepEqual(blog.body.counts, { reels: 2, posts: 1 });
+    assert.deepEqual(blog.body.counts, { reels: 2, posts: 1, stories: 1 });
+    assert.equal(blog.body.followers.count, 500);
+    const story = blog.body.media.find((m: J) => m.id === '9501');
+    assert.deepEqual([story.kind, story.views, story.replies, story.notSupported], ['story', 120, 2, []]);
+    // сторис в поддержке не считаются: у Анны 3 публикации без сторис
     assert.equal(blog.body.teamSize, 2);
     const reel = blog.body.media.find((m: J) => m.id === '9001');
     assert.equal(reel.permalink, 'https://www.instagram.com/reel/A1/');
@@ -188,7 +195,9 @@ describe('Блог', () => {
     const mid = row('Анна И.').membershipId;
     const m = (await call('GET', `/v1/mod/members/${mid}/blog`, trainer.accessToken)).body;
     assert.equal(m.instagram, 'anna.ivanova');
-    assert.equal(m.media.length, 3);
+    assert.equal(m.media.length, 4); // 2 рилса, пост и сторис
+    assert.equal(row('Анна И.').stories, 1);
+    assert.equal(row('Анна И.').followers, 500);
     // участник чужие таблицы не видит
     assert.equal((await call('GET', `/v1/mod/streams/${streamId}/blog`, p.anna.accessToken)).status, 403);
   });
@@ -230,6 +239,12 @@ describe('Блог', () => {
     assert.equal((await call('DELETE', `/v1/me/blog/media/${id}`, p.anna.accessToken)).status, 404);
     assert.equal((await call('DELETE', `/v1/me/blog/media/${id}`, p.vera.accessToken)).status, 200);
     assert.equal((await call('DELETE', `/v1/me/blog/media/${post.body.id}`, p.vera.accessToken)).status, 200);
+    // сторис по ссылке: вид не меняется на рилс
+    const st = await add('vera', { url: 'https://www.instagram.com/stories/vera.s/3512345678901234567?utm_source=ig_story_item_share', kind: 'reel' });
+    assert.equal(st.status, 200, JSON.stringify(st.body));
+    assert.deepEqual([st.body.kind, st.body.permalink], ['story', 'https://www.instagram.com/stories/vera.s/3512345678901234567/']);
+    assert.ok(!(await call('GET', '/v1/me/blog/feed', p.anna.accessToken)).body.items.some((x: J) => x.id === st.body.id)); // сторис не в ленте поддержки
+    assert.equal((await call('DELETE', `/v1/me/blog/media/${st.body.id}`, p.vera.accessToken)).status, 200);
   });
 
   it('Meta: удаление данных по подписанному запросу и отключение', async () => {

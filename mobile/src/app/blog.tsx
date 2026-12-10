@@ -1,18 +1,18 @@
 /**
- * «Блог»: рилсы и посты участника за период, поддержка команды и мои публикации
+ * «Блог»: рилсы, посты и сторис участника за период, подписчики, поддержка команды и мои публикации
  * (кто прокомментировал, кто лайкнул, кто ещё нет).
  * Публикации добавляются ссылкой («Добавить публикацию»). Если владелец настроит Meta — можно подключить Instagram, тогда они придут сами.
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
+import { BlogCounts, FollowersCard, MediaCard } from '@/components/blog-ui';
 import { LoadState } from '@/components/mod-ui';
 import { ApiError, api } from '@/data/api';
-import { type BlogPeriod, connectInstagram, type IgStatus, igErrorText, KIND, type MemberBlog, PERIODS } from '@/data/blog';
+import { type BlogPeriod, connectInstagram, type IgStatus, igErrorText, type MemberBlog, PERIODS } from '@/data/blog';
 import { useQuery } from '@/data/mod';
 import { useApp } from '@/data/store';
-import { formatDayMonth, formatNumber } from '@/lib/date';
 import { Button, Caption, Card, ConfirmDialog, Header, LinkButton, Screen, Segmented, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -62,7 +62,7 @@ export default function BlogScreen() {
 
       {s ? (
         <>
-          <Button title="+ Добавить рилс или пост" onPress={() => router.push('/blog-add')} />
+          <Button title="+ Добавить рилс, пост или сторис" onPress={() => router.push('/blog-add')} />
           {s.connected && !s.needsReconnect ? (
             <View style={[ui.row, { justifyContent: 'space-between' }]}>
               <Small style={{ fontSize: 12 }} color={colors.green}>
@@ -74,25 +74,32 @@ export default function BlogScreen() {
           ) : null}
           {s.configured && (!s.connected || s.needsReconnect) ? (
             <Card style={{ gap: 8 }}>
-              <Text style={[font.title, { fontSize: 14 }]}>{s.needsReconnect ? 'Подключите Instagram заново' : 'Или подключите Instagram'}</Text>
-              <Small style={{ fontSize: 12 }}>Тогда публикации и комментарии команды будут приходить сами. Нужен профессиональный аккаунт «Автор».</Small>
-              <LinkButton title={busy ? 'Открываем Instagram…' : 'Подключить Instagram'} color={colors.blue} onPress={() => !busy && void connect()} />
+              <Text style={[font.title, { fontSize: 14 }]}>{s.needsReconnect ? 'Подключите Instagram заново' : 'Считать автоматически'}</Text>
+              <Small style={{ fontSize: 12 }}>
+                Подключите Instagram — посты, рилсы, сторис, подписчики и комментарии команды будут считаться сами, без ссылок.
+              </Small>
+              {s.login === 'facebook' ? (
+                <Small style={{ fontSize: 12 }}>
+                  Нужно: Instagram в режиме «Автор» (профессиональный), аккаунт Facebook и приглашение тестировщика от владельца потока. Вход — через
+                  Facebook, там выберите свой Instagram.
+                </Small>
+              ) : (
+                <Small style={{ fontSize: 12 }}>Нужен профессиональный аккаунт «Автор».</Small>
+              )}
+              <Small style={{ fontSize: 12 }}>Лайки и подписки Instagram не показывает никому — их по-прежнему отмечают вручную.</Small>
+              <LinkButton
+                title={busy ? 'Открываем…' : s.login === 'facebook' ? 'Подключить через Facebook' : 'Подключить Instagram'}
+                color={colors.blue}
+                onPress={() => !busy && void connect()}
+              />
             </Card>
           ) : null}
           <Segmented<BlogPeriod> value={period} onChange={setPeriod} options={PERIODS} />
           {!blog.data ? <LoadState loading={blog.loading} error={blog.error} onRetry={blog.reload} /> : null}
           {blog.data ? (
             <>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Card style={{ flex: 1, gap: 2 }}>
-                  <Caption>Рилсы</Caption>
-                  <Text style={[font.h1, { fontSize: 30 }]}>{blog.data.counts.reels}</Text>
-                </Card>
-                <Card style={{ flex: 1, gap: 2 }}>
-                  <Caption>Посты</Caption>
-                  <Text style={[font.h1, { fontSize: 30 }]}>{blog.data.counts.posts}</Text>
-                </Card>
-              </View>
+              <BlogCounts counts={blog.data.counts} />
+              {blog.data.followers ? <FollowersCard followers={blog.data.followers} period={period} /> : null}
               {blog.data.supportRate !== null ? (
                 <Card background={colors.greenDim} borderColor="#2C5A3C" style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <View style={{ flex: 1 }}>
@@ -103,37 +110,15 @@ export default function BlogScreen() {
                 </Card>
               ) : null}
               <Caption>Мои публикации</Caption>
-              {!blog.data.media.length ? <Small>За этот период публикаций нет. Вышел рилс или пост — добавьте ссылку кнопкой выше, и команда его увидит.</Small> : null}
+              {!blog.data.media.length ? (
+                <Small>
+                  {s.connected
+                    ? 'За этот период публикаций нет.'
+                    : 'За этот период публикаций нет. Вышел рилс, пост или сторис — добавьте ссылку кнопкой выше, и команда увидит.'}
+                </Small>
+              ) : null}
               {blog.data.media.map((m) => (
-                <Pressable key={m.id} onPress={() => router.push({ pathname: '/blog-post/[id]', params: { id: m.id } })}>
-                  <Card style={{ gap: 4 }}>
-                    <View style={[ui.row, { justifyContent: 'space-between' }]}>
-                      <Text style={[font.title, { fontSize: 14 }]}>
-                        {KIND[m.kind]} · {formatDayMonth(m.publishedAt.slice(0, 10))}
-                      </Text>
-                      <LinkButton title="Открыть ↗" color={colors.blue} onPress={() => void Linking.openURL(m.permalink)} />
-                    </View>
-                    {m.likeCount !== null ? (
-                      <Small style={{ fontSize: 12 }}>
-                        {formatNumber(m.likeCount ?? 0)} лайков · {formatNumber(m.commentsCount ?? 0)} комм.
-                      </Small>
-                    ) : null}
-                    <Small style={{ fontSize: 12 }} color={colors.text}>
-                      <Text style={{ color: colors.green, fontWeight: '600' }}>Комментарии: </Text>
-                      {m.commented.length ? m.commented.join(', ') : '—'}
-                    </Small>
-                    <Small style={{ fontSize: 12 }} color={colors.text}>
-                      <Text style={{ color: colors.red, fontWeight: '600' }}>Лайки: </Text>
-                      {m.liked.length ? m.liked.join(', ') : '—'}
-                    </Small>
-                    {m.notSupported.length ? (
-                      <Small style={{ fontSize: 12 }} color={colors.orange}>
-                        Ещё не поддержали: {m.notSupported.join(', ')}
-                      </Small>
-                    ) : null}
-                    {m.manual ? <LinkButton title="Убрать" color={colors.textMuted} onPress={() => setRemoving(m.id)} /> : null}
-                  </Card>
-                </Pressable>
+                <MediaCard key={m.id} m={m} onPress={() => router.push({ pathname: '/blog-post/[id]', params: { id: m.id } })} onRemove={() => setRemoving(m.id)} />
               ))}
             </>
           ) : null}
