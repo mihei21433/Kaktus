@@ -1,8 +1,12 @@
-/** Примерка образа: новая причёска, макияж или груминг, стиль одежды — на своём фото, до визита к мастеру. */
+/**
+ * Примерка образа: новая причёска, макияж или груминг, стиль одежды — на своём фото, до визита к мастеру.
+ * Сразу видно, что и кому уходит (OpenAI); первая отправка — после «Разрешить / Не разрешать», каждая — после подтверждения.
+ */
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { AiDisclosureCard, AiPermissionDialog, AiSendDialog } from '@/components/ai-disclosure';
 import { LookGrid } from '@/components/makeover-looks-ui';
 import { ACCENT } from '@/components/makeover-ui';
 import { LoadState } from '@/components/mod-ui';
@@ -24,6 +28,8 @@ export default function MakeoverLooks() {
   const [busy, setBusy] = useState(false);
   const [remove, setRemove] = useState<Look | null>(null);
   const [withdraw, setWithdraw] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const hasFront = !!data?.photos.some((p) => p.shot === 'front');
   const hasFull = !!data?.photos.some((p) => p.shot === 'full');
@@ -49,6 +55,18 @@ export default function MakeoverLooks() {
 
   const ready = data && !demo && data.looksAvailable;
 
+  // «Примерить»: без разрешения — сначала окно «Разрешить / Не разрешать», затем подтверждение отправки
+  const ask = () => (data?.looksConsent ? setConfirming(true) : setAsking(true));
+  const allow = async () => {
+    setAsking(false);
+    try {
+      await actions.looksConsent();
+      setConfirming(true);
+    } catch (e) {
+      showError(errorText(e, 'Не удалось сохранить'));
+    }
+  };
+
   return (
     <Screen header={<Header title="Примерка образа" onBack={() => router.back()} />}>
       {!data ? <LoadState loading={loading} error={error} onRetry={reload} /> : null}
@@ -64,6 +82,8 @@ export default function MakeoverLooks() {
         </Card>
       ) : null}
 
+      {ready ? <AiDisclosureCard feature="looks" allowed={data.looksConsent} /> : null}
+
       {ready && !hasFront ? (
         <Card style={{ gap: 10 }}>
           <Text style={font.title}>Нужно фото анфас</Text>
@@ -75,29 +95,7 @@ export default function MakeoverLooks() {
         </Card>
       ) : null}
 
-      {ready && hasFront && !data.looksConsent ? (
-        <Card style={{ gap: 10 }}>
-          <Text style={font.title}>Согласие на передачу фото в сервис генерации</Text>
-          <Small color={colors.text}>
-            Для примерки ваше последнее фото Make Over (анфас или в полный рост) и выбранный вариант передаются в сервис генерации изображений
-            компании OpenAI (США). Имя, телефон и другие данные не передаются.
-          </Small>
-          <Small>
-            Готовые картинки хранятся в программе, их видите вы и команда программы — как и фото. Согласие можно отозвать: все картинки удалятся.
-          </Small>
-          <Small>
-            Примерка меняет только причёску, {male ? 'бороду и груминг' : 'макияж'} или одежду. Лицо и фигуру ИИ не «улучшает». Это подсказка: настоящий
-            результат у мастера может отличаться.
-          </Small>
-          <Button
-            title="Согласен(на), продолжить"
-            variant="blue"
-            onPress={() => actions.looksConsent().catch((e) => showError(errorText(e, 'Не удалось сохранить')))}
-          />
-        </Card>
-      ) : null}
-
-      {ready && hasFront && data.looksConsent && o ? (
+      {ready && hasFront && o ? (
         <>
           <Card style={{ gap: 12 }}>
             <Segmented
@@ -134,14 +132,14 @@ export default function MakeoverLooks() {
               title={busy ? 'Отправляем…' : data.looksLeft ? 'Примерить' : data.looksTotalLeft ? 'На сегодня примерки закончились' : 'Примерки программы закончились'}
               variant="blue"
               disabled={!body || busy || needFull || !data.looksLeft}
-              onPress={() => void tryOn()}
+              onPress={ask}
             />
             <Small style={{ fontSize: 11 }}>
               Можно ещё сегодня: {data.looksLeft} · всего за программу: {data.looksTotalLeft}
             </Small>
           </Card>
 
-          {data.looks.length ? (
+          {data.looksConsent && data.looks.length ? (
             <>
               <Caption>Мои примерки</Caption>
               <Small style={{ fontSize: 12 }}>Нажмите на картинку, чтобы сравнить «до» и «после». Звёздочка — «мой выбор»: его первым увидит тренер.</Small>
@@ -154,7 +152,9 @@ export default function MakeoverLooks() {
             </>
           ) : null}
 
-          <LinkButton title="Отозвать согласие и удалить примерки" color={colors.red} onPress={() => setWithdraw(true)} />
+          {data.looksConsent ? (
+            <LinkButton title="Отозвать разрешение и удалить примерки" color={colors.red} onPress={() => setWithdraw(true)} />
+          ) : null}
         </>
       ) : null}
 
@@ -170,10 +170,20 @@ export default function MakeoverLooks() {
           if (l) actions.removeLook(l.id).catch((e) => showError(errorText(e, 'Не удалось удалить')));
         }}
       />
+      <AiPermissionDialog feature="looks" visible={asking} onAllow={() => void allow()} onDeny={() => setAsking(false)} />
+      <AiSendDialog
+        visible={confirming}
+        count={1}
+        onCancel={() => setConfirming(false)}
+        onSend={() => {
+          setConfirming(false);
+          void tryOn();
+        }}
+      />
       <ConfirmDialog
         visible={withdraw}
-        title="Отозвать согласие?"
-        message="Все картинки примерки удалятся, новые — только после нового согласия. Фото останутся в разделе «Фото»."
+        title="Отозвать разрешение?"
+        message="Все картинки примерки удалятся, фото больше не будут отправляться в OpenAI — только после нового разрешения. Фото останутся в разделе «Фото»."
         confirmLabel="Отозвать"
         onCancel={() => setWithdraw(false)}
         onConfirm={() => {

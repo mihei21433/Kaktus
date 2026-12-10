@@ -1,8 +1,12 @@
-/** ИИ-разбор образа по фото Make Over: отдельное согласие, запуск в фоне, результат с рекомендациями. */
+/**
+ * ИИ-разбор образа по фото Make Over. Сразу видно, что и кому уходит (OpenAI); первая отправка — после окна
+ * «Разрешить / Не разрешать», каждая следующая — после подтверждения. Разбор идёт в фоне, результат с рекомендациями.
+ */
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
+import { AiDisclosureCard, AiPermissionDialog, AiSendDialog } from '@/components/ai-disclosure';
 import { LookResultView } from '@/components/makeover-ai-result';
 import { ACCENT } from '@/components/makeover-ui';
 import { LoadState } from '@/components/mod-ui';
@@ -17,6 +21,8 @@ export default function MakeoverAi() {
   const { data, error, loading, reload, actions, demo } = useMakeover();
   const [starting, setStarting] = useState(false);
   const [withdraw, setWithdraw] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const start = async () => {
     setStarting(true);
@@ -30,7 +36,21 @@ export default function MakeoverAi() {
   };
 
   const hasFront = !!data?.photos.some((p) => p.shot === 'front');
+  const shots = new Set(data?.photos.map((p) => p.shot)).size;
   const pending = data?.aiRun?.status === 'pending';
+  const live = !!data && !demo && data.aiAvailable;
+
+  // «Сделать разбор»: без разрешения — сначала окно «Разрешить / Не разрешать», затем подтверждение отправки
+  const ask = () => (data?.aiConsent ? setConfirming(true) : setAsking(true));
+  const allow = async () => {
+    setAsking(false);
+    try {
+      await actions.aiConsent();
+      setConfirming(true);
+    } catch (e) {
+      showError(errorText(e, 'Не удалось сохранить'));
+    }
+  };
 
   return (
     <Screen header={<Header title="ИИ-разбор образа" onBack={() => router.back()} />}>
@@ -47,7 +67,9 @@ export default function MakeoverAi() {
         </Card>
       ) : null}
 
-      {data && !demo && data.aiAvailable && !hasFront ? (
+      {data && live ? <AiDisclosureCard feature="ai" allowed={data.aiConsent} /> : null}
+
+      {data && live && !hasFront ? (
         <Card style={{ gap: 10 }}>
           <Text style={font.title}>Нужно фото анфас</Text>
           <Small color={colors.text}>
@@ -58,37 +80,15 @@ export default function MakeoverAi() {
         </Card>
       ) : null}
 
-      {data && !demo && data.aiAvailable && hasFront && !data.aiConsent ? (
-        <Card style={{ gap: 10 }}>
-          <Text style={font.title}>Согласие на передачу фото в сервис ИИ</Text>
-          <Small color={colors.text}>
-            Для разбора последние фото Make Over (анфас, профиль, полный рост) и ваш пол передаются в сервис искусственного интеллекта
-            компании OpenAI (США). Имя, телефон и другие данные не передаются.
-          </Small>
-          <Small>
-            По условиям сервиса фото не используются для обучения моделей. Результат разбора хранится в программе, его видите вы и команда программы. Согласие
-            можно отозвать — разборы удалятся.
-          </Small>
-          <Small>
-            Разбор — подсказка, а не диагноз: ИИ не оценивает внешность, вес и фигуру и не даёт медицинских советов. Окончательные решения — с тренером.
-          </Small>
-          <Button
-            title="Согласен(на), продолжить"
-            variant="blue"
-            onPress={() => actions.aiConsent().catch((e) => showError(errorText(e, 'Не удалось сохранить')))}
-          />
-        </Card>
-      ) : null}
-
-      {data && !demo && data.aiAvailable && hasFront && data.aiConsent ? (
+      {data && live && hasFront ? (
         <>
           {pending ? <PendingCard /> : null}
-          {data.ai ? <LookResultView result={data.ai.result} createdAt={data.ai.createdAt} /> : null}
+          {data.aiConsent && data.ai ? <LookResultView result={data.ai.result} createdAt={data.ai.createdAt} /> : null}
           {pending ? null : (
             <Card style={{ gap: 10 }}>
-              <Text style={font.title}>{data.ai ? 'Новый разбор' : 'Разобрать мой образ'}</Text>
+              <Text style={font.title}>{data.aiConsent && data.ai ? 'Новый разбор' : 'Разобрать мой образ'}</Text>
               <Small style={{ fontSize: 12 }}>
-                {data.ai
+                {data.aiConsent && data.ai
                   ? 'Переснимите фото после изменений и запустите разбор снова — ИИ возьмёт самые свежие кадры.'
                   : 'ИИ определит цветотип, подскажет стрижку и оттенки, уход, стиль и первые шаги на 14 дней.'}
               </Small>
@@ -97,20 +97,32 @@ export default function MakeoverAi() {
                 title={starting ? 'Запускаем…' : data.aiLeft ? 'Сделать разбор' : 'На сегодня разборы закончились'}
                 variant="blue"
                 disabled={starting || !data.aiLeft}
-                onPress={() => void start()}
+                onPress={ask}
               />
               <Small style={{ fontSize: 11 }}>Осталось разборов на сутки: {data.aiLeft}</Small>
             </Card>
           )}
 
-          <LinkButton title="Отозвать согласие и удалить разборы" color={colors.red} onPress={() => setWithdraw(true)} />
+          {data.aiConsent ? (
+            <LinkButton title="Отозвать разрешение и удалить разборы" color={colors.red} onPress={() => setWithdraw(true)} />
+          ) : null}
         </>
       ) : null}
 
+      <AiPermissionDialog feature="ai" visible={asking} onAllow={() => void allow()} onDeny={() => setAsking(false)} />
+      <AiSendDialog
+        visible={confirming}
+        count={Math.max(shots, 1)}
+        onCancel={() => setConfirming(false)}
+        onSend={() => {
+          setConfirming(false);
+          void start();
+        }}
+      />
       <ConfirmDialog
         visible={withdraw}
-        title="Отозвать согласие?"
-        message="Все ИИ-разборы будут удалены, новые — только после нового согласия. Фото останутся в разделе «Фото»."
+        title="Отозвать разрешение?"
+        message="Все ИИ-разборы будут удалены, фото больше не будут отправляться в OpenAI — только после нового разрешения. Фото останутся в разделе «Фото»."
         confirmLabel="Отозвать"
         onCancel={() => setWithdraw(false)}
         onConfirm={() => {
