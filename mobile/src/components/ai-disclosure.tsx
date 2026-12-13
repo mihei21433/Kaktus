@@ -28,6 +28,17 @@ const WHO = 'OpenAI, L.L.C. (США) — сервис искусственног
 const NOT_SENT = 'Имя, телефон, анализы и другие данные не передаются.';
 const TERMS = 'По условиям OpenAI данные не используются для обучения моделей и хранятся у них до 30 дней.';
 
+// Короткий перевод для проверяющих Apple, которые не читают по-русски
+const EN: Record<AiFeature, string> = {
+  ai: 'English: your Make Over photos (front, profile, full height) and gender are sent to OpenAI (USA), a third-party AI service, to analyse your style. Name, phone and other data are not sent.',
+  looks: 'English: one of your Make Over photos and the chosen look are sent to OpenAI (USA), a third-party AI service, to generate a new look. Name, phone and other data are not sent.',
+};
+const EN_ASK = 'Nothing is sent until you tap «Разрешить» (Allow). «Не разрешать» = Don\'t allow. You can withdraw permission at any time.';
+
+function English({ text }: { text: string }) {
+  return <Small style={{ fontSize: 11, color: colors.textMuted }}>{text}</Small>;
+}
+
 function Row({ label, text }: { label: string; text: string }) {
   return (
     <View style={{ gap: 2 }}>
@@ -72,6 +83,7 @@ export function AiDisclosureCard({ feature, allowed }: { feature: AiFeature; all
           ? 'Вы разрешили передачу. Перед каждой отправкой мы ещё раз спросим.'
           : 'Ничего не отправляется, пока вы не нажмёте «Разрешить».'}
       </Small>
+      <English text={`${EN[feature]} ${EN_ASK}`} />
       <View style={{ alignItems: 'flex-start' }}>
         <PolicyLink />
       </View>
@@ -103,6 +115,7 @@ export function AiPermissionDialog({
       <View style={{ marginTop: 10, gap: 8 }}>
         <Details feature={feature} />
         <Small style={{ fontSize: 12 }}>Разрешение можно отозвать в любой момент — здесь же или в «Профиль → Документы и согласие».</Small>
+        <English text={`${EN[feature]} ${EN_ASK}`} />
         <View style={{ alignItems: 'flex-start' }}>
           <PolicyLink />
         </View>
@@ -118,7 +131,7 @@ export function AiSendDialog({ visible, count, onSend, onCancel }: { visible: bo
     <ConfirmDialog
       visible={visible}
       title={`Отправить ${photos} в OpenAI?`}
-      message={`${photos} отправится в сервис ИИ OpenAI (США). ${NOT_SENT}`}
+      message={`${photos} отправится в сервис ИИ OpenAI (США). ${NOT_SENT}\n\nEnglish: ${count === 1 ? '1 photo' : `${count} photos`} will be sent to OpenAI (USA), a third-party AI service. «Отправить» = Send.`}
       confirmLabel="Отправить"
       destructive={false}
       onConfirm={onSend}
