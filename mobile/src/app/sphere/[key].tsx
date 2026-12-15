@@ -10,6 +10,7 @@ import { useQuery } from '@/data/mod';
 import { goalProgress, useApp } from '@/data/store';
 import { type Rating, ratingOn, Task } from '@/data/types';
 import { addDays, formatDayMonth, formatNumber, parseKey, todayKey } from '@/lib/date';
+import { PHONE_STEPS_IOS } from '@/lib/health-steps';
 import { Sphere, sphereByKey, sphereTasks } from '@/lib/spheres';
 import { Caption, Card, ConfirmDialog, Header, Ionicons, LinkButton, ProgressBar, Screen, Small, Tag } from '@/ui';
 import { colors, font } from '@/theme';
@@ -267,7 +268,9 @@ function HealthBlock() {
             <Text style={{ color: colors.text, fontSize: 17, fontWeight: '800' }}>{formatNumber(steps)}</Text>
           </View>
           <ProgressBar value={steps / stream.stepsThreshold} color={colors.orange} height={4} />
-          <Small style={{ fontSize: 12 }}>{steps >= stream.stepsThreshold ? 'Порог выполнен' : `До порога ${formatNumber(stream.stepsThreshold - steps)}`} · ввести или подключить ›</Small>
+          <Small style={{ fontSize: 12 }}>{steps >= stream.stepsThreshold ? 'Порог выполнен' : `До порога ${formatNumber(stream.stepsThreshold - steps)}`} ·{' '}
+            {PHONE_STEPS_IOS && !state.demo ? 'из ♥ Apple Health ›' : 'ввести или подключить ›'}
+          </Small>
         </Card>
       ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>

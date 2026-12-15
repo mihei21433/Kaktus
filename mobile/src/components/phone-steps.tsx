@@ -1,4 +1,4 @@
-/** Шаги из телефона: подключение (Android — Health Connect, iPhone — «Здоровье») и состояние синхронизации. */
+/** Шаги из телефона: подключение (Android — Health Connect, iPhone — Apple Health / HealthKit) и состояние синхронизации. */
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Text, View } from 'react-native';
@@ -16,6 +16,23 @@ import {
 } from '@/lib/health-steps';
 import { Button, Card, LinkButton, Small } from '@/ui';
 import { colors, font } from '@/theme';
+
+/** iPhone: заметная плашка «Apple Health» — Apple (2.5.1) требует явно показывать в интерфейсе, что приложение работает с HealthKit. */
+export function AppleHealthBadge() {
+  if (!PHONE_STEPS_IOS) return null;
+  return (
+    <Card style={{ gap: 6, borderColor: '#FF2D55' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text style={{ color: '#FF2D55', fontSize: 20 }}>♥</Text>
+        <Text style={font.title}>Apple Health</Text>
+      </View>
+      <Small color={colors.text}>
+        «Кактус» работает с Apple Health (HealthKit): с вашего разрешения читает только количество шагов, чтобы засчитать норматив цели «Здоровье» и
+        рейтинг потока. Ничего не записывает в Apple Health, данные не используются для рекламы.
+      </Small>
+    </Card>
+  );
+}
 
 export function PhoneStepsCard() {
   const { state, actions } = useApp();
@@ -87,7 +104,7 @@ export function PhoneStepsCard() {
         <Text style={font.title}>Подключите шаги из телефона</Text>
         <Small color={colors.text}>
           {PHONE_STEPS_IOS
-            ? 'Шаги будут приходить сами из «Здоровья» — с iPhone и Apple Watch, вводить их не нужно. Приложение просит доступ только к шагам.'
+            ? 'Шаги будут приходить сами из Apple Health (приложение «Здоровье») — с iPhone и Apple Watch, вводить их не нужно. Приложение просит доступ только к шагам.'
             : 'Шаги будут приходить сами из Samsung Health, Google Fit, Mi Fitness или браслета — вводить их не нужно. Приложение просит доступ только к шагам.'}
         </Small>
         <Button title={busy ? 'Подключаем…' : 'Подключить шаги'} disabled={busy} onPress={connect} />
@@ -95,10 +112,10 @@ export function PhoneStepsCard() {
           <>
             <Small style={{ fontSize: 12 }} color={colors.orange}>
               {PHONE_STEPS_IOS
-                ? 'Доступ не выдан. Откройте «Здоровье» → профиль → «Приложения» → «Кактус» и включите «Шаги».'
+                ? 'Доступ не выдан. Откройте Apple Health (приложение «Здоровье») → профиль → «Приложения» → «Кактус» и включите «Шаги».'
                 : 'Доступ не выдан. Откройте настройки Health Connect → «Приложения» → «Кактус» и разрешите «Шаги».'}
             </Small>
-            <LinkButton title={PHONE_STEPS_IOS ? 'Открыть «Здоровье»' : 'Открыть настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
+            <LinkButton title={PHONE_STEPS_IOS ? 'Открыть Apple Health' : 'Открыть настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
           </>
         ) : null}
       </Card>
@@ -138,7 +155,7 @@ export function PhoneStepsCard() {
           <Text style={[font.h1, { fontSize: 30 }]}>{formatNumber(steps ?? 0)}</Text>
         </View>
         <Small style={{ fontSize: 12 }} color={colors.green}>
-          ● из телефона{source && source !== 'телефон' ? ` · ${source}` : ''}
+          ● {PHONE_STEPS_IOS ? 'из Apple Health' : 'из телефона'}{source && source !== 'телефон' && source !== 'Apple Health' ? ` · ${source}` : ''}
         </Small>
       </View>
       <Small style={{ fontSize: 12 }}>
@@ -147,12 +164,12 @@ export function PhoneStepsCard() {
       </Small>
       <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
         <LinkButton title={busy ? 'Обновляем…' : 'Обновить сейчас'} onPress={update} />
-        <LinkButton title={PHONE_STEPS_IOS ? 'Открыть «Здоровье»' : 'Настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
+        <LinkButton title={PHONE_STEPS_IOS ? 'Открыть Apple Health' : 'Настройки Health Connect'} color={colors.blue} onPress={openHealthConnectSettings} />
       </View>
       {!steps ? (
         <Small style={{ fontSize: 12 }} color={colors.orange}>
           {PHONE_STEPS_IOS
-            ? 'Шагов за сегодня пока нет. Проверьте доступ: «Здоровье» → профиль → «Приложения» → «Кактус» — должны быть включены «Шаги».'
+            ? 'Шагов за сегодня пока нет. Проверьте доступ: Apple Health (приложение «Здоровье») → профиль → «Приложения» → «Кактус» — должны быть включены «Шаги».'
             : 'Шагов за сегодня пока нет. Если вы ходите с Samsung Health: Samsung Health → Настройки → Health Connect — включите передачу шагов.'}
         </Small>
       ) : null}
