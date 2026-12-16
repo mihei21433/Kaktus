@@ -357,7 +357,7 @@ function useActions({ setState, get, setError, setLoggedIn }: Env) {
       /* --- Шаги и нормативы --- */
       /** Шаги из телефона (Health Connect): за сегодня и 6 прошлых дней, только изменившиеся. */
       async syncPhoneSteps(): Promise<boolean> {
-        if (!online() || !(await phoneStepsWanted())) return false;
+        if (get().demo || !online() || !(await phoneStepsWanted())) return false;
         void enableStepsBackground();
         const s0 = get();
         if (s0.membership.status !== 'approved' || !s0.membership.stream?.modules.steps) return false;

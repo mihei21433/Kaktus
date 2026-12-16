@@ -269,7 +269,7 @@ function HealthBlock() {
           </View>
           <ProgressBar value={steps / stream.stepsThreshold} color={colors.orange} height={4} />
           <Small style={{ fontSize: 12 }}>{steps >= stream.stepsThreshold ? 'Порог выполнен' : `До порога ${formatNumber(stream.stepsThreshold - steps)}`} ·{' '}
-            {PHONE_STEPS_IOS && !state.demo ? 'из ♥ Apple Health ›' : 'ввести или подключить ›'}
+            {PHONE_STEPS_IOS ? 'из ♥ Apple Health ›' : 'ввести или подключить ›'}
           </Small>
         </Card>
       ) : null}

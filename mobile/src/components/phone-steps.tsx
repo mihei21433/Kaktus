@@ -34,6 +34,44 @@ export function AppleHealthBadge() {
   );
 }
 
+/**
+ * iPhone, демо-режим: шаги не отправляются (нет аккаунта), но подключение к Apple Health видно и работает —
+ * кнопка запрашивает то же системное разрешение HealthKit, что и в аккаунте.
+ */
+export function DemoAppleHealthCard() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<'ok' | 'denied' | null>(null);
+  if (!PHONE_STEPS_IOS) return null;
+  const connect = async () => {
+    setBusy(true);
+    try {
+      setResult((await connectPhoneSteps()) ? 'ok' : 'denied');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card style={{ gap: 10 }}>
+      <Text style={font.title}>Подключите шаги из Apple Health</Text>
+      <Small color={colors.text}>
+        В программе шаги приходят сами из Apple Health (приложение «Здоровье») — с iPhone и Apple Watch. Приложение просит доступ только к шагам.
+      </Small>
+      <Button title={busy ? 'Подключаем…' : 'Подключить Apple Health'} disabled={busy} onPress={connect} />
+      {result === 'ok' ? (
+        <Small style={{ fontSize: 12 }} color={colors.green}>
+          Доступ к Apple Health запрошен. В демо-режиме шаги не отправляются — после входа в программу они будут приходить сами.
+        </Small>
+      ) : null}
+      {result === 'denied' ? (
+        <Small style={{ fontSize: 12 }} color={colors.orange}>
+          Доступ не выдан. Его можно включить в Apple Health (приложение «Здоровье») → профиль → «Приложения» → «Кактус».
+        </Small>
+      ) : null}
+      <LinkButton title="Открыть Apple Health" color={colors.blue} onPress={openHealthConnectSettings} />
+    </Card>
+  );
+}
+
 export function PhoneStepsCard() {
   const { state, actions } = useApp();
   const [status, setStatus] = useState<PhoneStepsStatus | null>(null);

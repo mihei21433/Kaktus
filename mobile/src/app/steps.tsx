@@ -2,11 +2,11 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
-import { AppleHealthBadge, PhoneStepsCard } from '@/components/phone-steps';
+import { AppleHealthBadge, DemoAppleHealthCard, PhoneStepsCard } from '@/components/phone-steps';
 import { errorText, recognizeSteps } from '@/data/analyses';
 import { useApp } from '@/data/store';
 import { formatNumber, todayKey } from '@/lib/date';
-import { PHONE_STEPS_SUPPORTED } from '@/lib/health-steps';
+import { PHONE_STEPS_IOS, PHONE_STEPS_SUPPORTED } from '@/lib/health-steps';
 import { Button, Caption, Card, Chip, Header, LinkButton, ProgressBar, Screen, Small, ui } from '@/ui';
 import { colors, font } from '@/theme';
 
@@ -61,7 +61,8 @@ export default function StepsScreen() {
         auto ? undefined : <Button title={saved ? 'Обновить вручную' : 'Отправить шаги'} disabled={!n || n === saved} onPress={() => actions.setSteps(n)} />
       }>
       <Small color={colors.green}>● Норматив цели «Здоровье»</Small>
-      {auto ? <AppleHealthBadge /> : null}
+      {auto || (PHONE_STEPS_IOS && state.demo) ? <AppleHealthBadge /> : null}
+      {PHONE_STEPS_IOS && state.demo ? <DemoAppleHealthCard /> : null}
       {auto ? <PhoneStepsCard /> : null}
       {!auto && saved ? (
         <Card>
