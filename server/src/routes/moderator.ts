@@ -19,6 +19,7 @@ import { createStream, seedMemberGoals, STREAM_SELECT, StreamRow, streamView } f
 import { avatarUrl } from '../people.js';
 import { findOrCreateUser } from '../users.js';
 import { randomBytes } from 'node:crypto';
+import { prepareAppReview } from '../app-review.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -854,6 +855,14 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
     });
     await push.notifyUser(added.userId, 'Вы тренер', 'Вам открыт доступ ко всем потокам «Кактуса»', { type: 'team' });
     return { trainers: await trainers(), loginCode: added.loginCode };
+  });
+
+  /** Вход для проверки Apple: поток «Проверка Apple», участник и координатор, новые коды обоим. Только владелец. */
+  app.post('/mod/app-review', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    await requireModerator(db, req.userId);
+    if ((await platformRole(db, req.userId)) !== 'owner') throw forbidden('Доступно только владельцу');
+    const b = parse(z.object({ consentVersion: zText(40).min(1) }), req.body);
+    return db.tx((q) => prepareAppReview(q, auth, req.userId, b.consentVersion));
   });
 
   /** Новый код входа тренеру. */
