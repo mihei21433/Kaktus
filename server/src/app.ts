@@ -17,6 +17,7 @@ import { authRoutes } from './routes/auth.js';
 import { dataRoutes } from './routes/data.js';
 import { meRoutes } from './routes/me.js';
 import { moderatorRoutes } from './routes/moderator.js';
+import { isLoadTestRequest } from './load-test.js';
 import { streamConfigRoutes } from './routes/stream-config.js';
 import { buildStreamWorkbook } from './export.js';
 import { InstagramClient } from './instagram/client.js';
@@ -73,7 +74,7 @@ export async function buildApp(
   app.addContentTypeParser(/^(image\/|application\/pdf)/, { parseAs: 'buffer', bodyLimit: 30 * 1024 * 1024 }, (_req, body, done) => done(null, body));
 
   await app.register(cors, { origin: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] });
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  await app.register(rateLimit, { max: 300, timeWindow: '1 minute', allowList: (req) => isLoadTestRequest(req.headers['x-load-test']) });
 
   app.decorateRequest('userId', '');
 

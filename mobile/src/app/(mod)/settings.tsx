@@ -47,6 +47,7 @@ export default function ModSettingsScreen() {
           <Card style={{ paddingVertical: 0 }}>
             <RowLink title="Тренеры" subtitle="видят все потоки, создают потоки, назначают команду" onPress={() => router.push('/mod/trainers')} />
             <RowLink title="Вход для Apple" subtitle="коды для проверки App Store: участник и команда" onPress={() => router.push('/mod/app-review')} />
+            <RowLink title="Проверка нагрузки" subtitle="выдержит ли сервер 5 потоков по 30 человек" onPress={() => router.push('/mod/load-test')} />
           </Card>
         </>
       ) : null}

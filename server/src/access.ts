@@ -73,10 +73,12 @@ export function canManage(actor: StreamRole, target: StreamRole): boolean {
   return RANK[actor] > RANK[target];
 }
 
-/** Условие SQL «поток виден пользователю $N»: свой поток или платформенная роль. Архивные — отдельно. */
+/** Условие SQL «поток виден пользователю $N»: свой поток или платформенная роль. Архивные — отдельно.
+ * Потоки проверки нагрузки (is_test) видит только их тестовая команда — владельцу и тренерам они не показываются. */
 export const visibleStream = (param: string, archived = false) =>
   `(s.archived_at is ${archived ? 'not ' : ''}null and (exists (select 1 from users pu where pu.id = ${param} and pu.platform_role is not null)
-    or exists (select 1 from stream_moderators vm where vm.stream_id = s.id and vm.user_id = ${param})))`;
+    or exists (select 1 from stream_moderators vm where vm.stream_id = s.id and vm.user_id = ${param}))
+    and (not s.is_test or not exists (select 1 from users tu where tu.id = ${param} and tu.platform_role is not null)))`;
 
 /** Архивировать поток — владелец и тренеры. */
 export async function requireArchiver(q: Queryable, userId: string) {

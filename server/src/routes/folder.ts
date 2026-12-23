@@ -51,7 +51,7 @@ async function numberFor(db: Db, userId: string): Promise<number> {
          where sm.user_id = $1 and s.archived_at is null order by s.created_at desc limit 1)
        union all
        (select s.name, 3, s.created_at from streams s
-         where s.archived_at is null and exists (select 1 from users u where u.id = $1 and u.platform_role is not null)
+         where s.archived_at is null and not s.is_test and exists (select 1 from users u where u.id = $1 and u.platform_role is not null)
          order by s.created_at desc limit 1)
      ) x order by pri limit 1`,
     [userId],

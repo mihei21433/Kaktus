@@ -20,6 +20,7 @@ import { avatarUrl } from '../people.js';
 import { findOrCreateUser } from '../users.js';
 import { randomBytes } from 'node:crypto';
 import { prepareAppReview } from '../app-review.js';
+import { DEFAULT_PARAMS, loadTestStatus, startLoadTest, stopLoadTest } from '../load-test.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -858,6 +859,33 @@ export async function moderatorRoutes(app: FastifyInstance, { db, push, files, a
   });
 
   /** Вход для проверки Apple: поток «Проверка Apple», участник и координатор, новые коды обоим. Только владелец. */
+  /* --- Проверка нагрузки: только владелец --- */
+  const requireLoadTestOwner = async (userId: string) => {
+    await requireModerator(db, userId);
+    if ((await platformRole(db, userId)) !== 'owner') throw forbidden('Доступно только владельцу');
+  };
+  app.get('/mod/load-test', async (req) => {
+    await requireLoadTestOwner(req.userId);
+    return loadTestStatus(db);
+  });
+  app.post('/mod/load-test/start', { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } }, async (req) => {
+    await requireLoadTestOwner(req.userId);
+    const b = parse(z.object({ minutes: z.number().int().min(2).max(15).optional() }), req.body ?? {});
+    const st = await loadTestStatus(db);
+    if (['preparing', 'running', 'cleaning'].includes(st.status)) throw conflict('load_test_running', 'Проверка уже идёт');
+    try {
+      await startLoadTest(db, cfg, files, req.userId, { ...DEFAULT_PARAMS, minutes: b.minutes ?? DEFAULT_PARAMS.minutes });
+    } catch {
+      throw conflict('load_test_running', 'Проверка уже идёт');
+    }
+    return loadTestStatus(db);
+  });
+  app.post('/mod/load-test/stop', async (req) => {
+    await requireLoadTestOwner(req.userId);
+    await stopLoadTest();
+    return loadTestStatus(db);
+  });
+
   app.post('/mod/app-review', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     await requireModerator(db, req.userId);
     if ((await platformRole(db, req.userId)) !== 'owner') throw forbidden('Доступно только владельцу');

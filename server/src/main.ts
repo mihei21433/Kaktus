@@ -10,6 +10,8 @@ import { InstagramClient } from './instagram/client.js';
 import { runInstagramSync } from './instagram/sync.js';
 import { runCalendarReminders, runReminders } from './reminders.js';
 import { ocrAvailable } from './recognition/ocr.js';
+import { FileStore } from './files.js';
+import { recoverLoadTest } from './load-test.js';
 
 const cfg = loadConfig();
 if (!cfg.databaseUrl) {
@@ -21,6 +23,7 @@ const db = await openDb({ url: cfg.databaseUrl, dataDir: cfg.dataDir });
 const app = await buildApp(db, cfg);
 
 await migrate(db, (m) => app.log.info(m));
+await recoverLoadTest(db, new FileStore(cfg.uploadDir)).catch((e) => app.log.error(e, 'уборка после проверки нагрузки'));
 void ocrAvailable().then((ok) => app.log.info(ok ? 'Распознавание бланков: включено (Tesseract)' : 'Распознавание бланков: Tesseract не найден — кнопка «Распознать» вернёт ошибку'));
 app.log.info(
   `База: ${db.kind === 'pglite' ? `встроенная (${cfg.dataDir})` : 'PostgreSQL'}; SMS: ${cfg.sms.provider}; почта: ${cfg.email.provider}` +
