@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import { initSession } from '@/data/api';
 import * as outbox from '@/data/outbox';
 import { todayKey } from '@/lib/date';
-import { PHONE_STEPS_SOURCE, phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
+import { PHONE_STEPS_SOURCE, phoneStepsBackgroundAllowed, phoneStepsWanted, readPhoneSteps, syncDates } from '@/lib/health-steps';
 
 export const STEPS_TASK = 'kaktus-phone-steps';
 
@@ -44,6 +44,8 @@ if (TaskManager && BackgroundTask) {
 export async function enableStepsBackground() {
   if (!BackgroundTask) return;
   try {
+    // Android без разрешения на чтение в фоне (сборка из Google Play) — фоновая задача бесполезна
+    if (!(await phoneStepsBackgroundAllowed())) return;
     await BackgroundTask.registerTaskAsync(STEPS_TASK, { minimumInterval: 30 });
   } catch {
     // фоновые задачи запрещены на этом телефоне — шаги всё равно обновятся при открытии приложения

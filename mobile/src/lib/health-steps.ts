@@ -76,7 +76,7 @@ export const openHealthConnectSettings = () => {
   else hc?.openHealthConnectSettings();
 };
 
-/** Запросить разрешение: шаги и (если телефон поддерживает) чтение шагов в фоне. */
+/** Запросить разрешение: только чтение шагов. */
 export async function connectPhoneSteps(): Promise<boolean> {
   if (hk) {
     try {
@@ -89,13 +89,24 @@ export async function connectPhoneSteps(): Promise<boolean> {
   }
   if (!hc || !(await init())) return false;
   try {
-    const granted = await hc.requestPermission([
-      { accessType: 'read', recordType: 'Steps' },
-      { accessType: 'read', recordType: 'BackgroundAccessPermission' },
-    ]);
+    // Только шаги. Чтение в фоне не просим: Google Play разрешает его лишь по особой заявке,
+    // а шаги и так подтягиваются при каждом открытии приложения.
+    const granted = await hc.requestPermission([{ accessType: 'read', recordType: 'Steps' }]);
     const ok = granted.some((p) => p.recordType === 'Steps');
     if (ok) await AsyncStorage.setItem(CONNECTED_KEY, '1');
     return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Android: разрешено ли читать шаги в фоне (было у старых APK-сборок). iPhone — да. */
+export async function phoneStepsBackgroundAllowed(): Promise<boolean> {
+  if (hk) return true;
+  if (!hc || !(await init())) return false;
+  try {
+    const granted = await hc.getGrantedPermissions();
+    return granted.some((p) => p.recordType === 'BackgroundAccessPermission');
   } catch {
     return false;
   }

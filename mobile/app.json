@@ -28,8 +28,7 @@
       "package": "app.kaktus.mobile",
       "runtimeVersion": "2",
       "permissions": [
-        "android.permission.health.READ_STEPS",
-        "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+        "android.permission.health.READ_STEPS"
       ]
     },
     "web": {
